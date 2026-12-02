@@ -6,6 +6,7 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 from xml.sax.saxutils import unescape
 
 from latex2mathml import commands
+from latex2mathml.exceptions import InvalidUnicodeError
 from latex2mathml.symbols_parser import convert_symbol
 from latex2mathml.walker import MULTIPRIMES, Node, walk
 
@@ -215,8 +216,11 @@ class Converter:
                     code = arg.token
                 else:
                     code = ""
+                code = code.lstrip("x")
+                if not re.fullmatch("[0-9A-Fa-f]+", code):
+                    raise InvalidUnicodeError
                 element = SubElement(parent, "mi")
-                element.text = f"&#x{code.lstrip('x')};"
+                element.text = f"&#x{code};"
             elif token == commands.RULE:
                 attrs = node.attributes or {}
                 SubElement(parent, "mspace", mathbackground="black", width=attrs["width"], height=attrs["height"])

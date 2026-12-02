@@ -1,7 +1,13 @@
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    InvalidUnicodeError,
+    MissingEndError,
+    MissingSuperScriptOrSubscriptError,
+)
 
 
 @pytest.mark.parametrize(
@@ -413,6 +419,11 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
             id="newenvironment-missing-end",
         ),
         pytest.param(r"\def\A{\A} \A", RecursionError, id="macro-recursion-depth"),
+        pytest.param(r"\sideset a b \sum", MissingSuperScriptOrSubscriptError, id="sideset-without-braces"),
+        pytest.param(r"\unicode{}", InvalidUnicodeError, id="unicode-empty"),
+        pytest.param(r"\unicode x263A", InvalidUnicodeError, id="unicode-x-alone"),
+        pytest.param(r"\unicode{zz}", InvalidUnicodeError, id="unicode-not-hexadecimal"),
+        pytest.param(r"\unicode\def\a{}", InvalidUnicodeError, id="unicode-without-argument"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
@@ -483,6 +494,13 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
             "block",
             id="newcommand-bare-name",
         ),
+        pytest.param(r"\newcommand{\R}x \R", "x", "inline", id="newcommand-body-without-braces"),
+        pytest.param(
+            r"\newenvironment{e}x{y}\begin{e}a\end{e}",
+            r"\newenvironment{e}{x}{y}\begin{e}a\end{e}",
+            "inline",
+            id="newenvironment-begin-without-braces",
+        ),
     ],
 )
 def test_macro(latex: str, expected: str, display: str) -> None:
@@ -523,3 +541,31 @@ def test_convert_to_element_with_parent(snapshot: str) -> None:
     parent = Element("div")
     convert_to_element("1", parent=parent)
     assert tostring(parent, encoding="unicode") == snapshot
+
+
+def test_reset() -> None:
+    converter = Converter(display="block")
+    converter.convert(r"\begin{align} a \end{align}")
+    converter.convert(r"\newcommand{\R}{x}")
+    converter.reset()
+    assert converter.convert(r"\begin{align} a \end{align}") == convert(r"\begin{align} a \end{align}", display="block")
+    assert converter.convert(r"\R") == convert(r"\R", display="block")
+
+
+def test_macro_body_never_closed() -> None:
+    converter = Converter()
+    converter.convert(r"\newcommand{\R}{x")
+    assert converter.convert(r"\R") == convert("x")
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected", "display"),
+    [
+        pytest.param(r"\unicode 263", r"\unicode{263}", "inline", id="unicode-without-braces"),
+        pytest.param(r"\mathxyz{ab}", "{ab}", "inline", id="unknown-math-command"),
+        pytest.param(r"\mathchoice abcd", "b", "inline", id="mathchoice-without-braces-inline"),
+        pytest.param(r"\mathchoice abcd", "a", "block", id="mathchoice-without-braces-block"),
+    ],
+)
+def test_same_output(latex: str, expected: str, display: str) -> None:
+    assert convert(latex, display=display) == convert(expected, display=display)
