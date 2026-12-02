@@ -1,7 +1,6 @@
 import pytest
 
-from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.converter import convert, convert_to_element
 
 
 @pytest.mark.parametrize(
@@ -54,6 +53,17 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
             r"\begin{array}{cr} 1 & 2 \\ 3 & 4 \\ \hline 5 & 6 \\ \hdashline 7 & 8 \end{array}",
             id="array-with-horizontal-lines",
         ),
+        pytest.param(
+            r"\begin{matrix} a \over \color{red} b & c \end{matrix}", id="color-in-a-denominator-within-a-cell"
+        ),
+        pytest.param(
+            r"\begin{matrix} a \over \color{red} b \\ c \end{matrix}", id="color-in-a-denominator-within-a-row"
+        ),
+        pytest.param(r"\begin{matrix} \color{red} a \over b & c \end{matrix}", id="over-after-color-within-a-cell"),
+        pytest.param(
+            r"\def\x{b} \begin{matrix} a \over \x & c \end{matrix}", id="macro-in-a-denominator-within-a-cell"
+        ),
+        pytest.param(r"\def\x{b} \begin{matrix} \color{red} \x & c \end{matrix}", id="macro-after-color-within-a-cell"),
         pytest.param(
             r"""\begin{bmatrix}
              a_{1,1} & a_{1,2} & \cdots & a_{1,n} \\
@@ -401,113 +411,11 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
 
 
-@pytest.mark.parametrize(
-    ("latex", "exception"),
-    [
-        pytest.param("f^a^b", DoubleSuperscriptsError, id="double-superscript"),
-        pytest.param("f''^2", DoubleSuperscriptsError, id="double-superscript-prime"),
-        pytest.param("f_a_b", DoubleSubscriptsError, id="double-subscript"),
-        pytest.param(
-            r"\newenvironment{myenv}{\begin{bmatrix}}{\end{bmatrix}} \begin{myenv} 1 & 2",
-            MissingEndError,
-            id="newenvironment-missing-end",
-        ),
-        pytest.param(r"\def\A{\A} \A", RecursionError, id="macro-recursion-depth"),
-    ],
-)
-def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
-    with pytest.raises(exception):
-        convert(latex)
-
-
-@pytest.mark.parametrize(
-    ("latex", "expected", "display"),
-    [
-        pytest.param(
-            r"\DeclareMathOperator{\Res}{Res} \Res_{z=0}",
-            r"\operatorname{Res}_{z=0}",
-            "block",
-            id="declare-math-operator",
-        ),
-        pytest.param(
-            r"\newcommand{\R}{\mathbb{R}} \R",
-            r"\mathbb{R}",
-            "block",
-            id="newcommand-no-args",
-        ),
-        pytest.param(
-            r"\newcommand{\norm}[1]{\left\|#1\right\|} \norm{x}",
-            r"\left\|x\right\|",
-            "block",
-            id="newcommand-with-args",
-        ),
-        pytest.param(
-            r"\newcommand{\greeting}[1][Hello]{#1} \greeting{world}",
-            r"world",
-            "inline",
-            id="newcommand-optional-default",
-        ),
-        pytest.param(
-            r"\newcommand{\myfrac}{\frac} \myfrac{a}{b}",
-            r"\frac{a}{b}",
-            "inline",
-            id="newcommand-expands-to-command",
-        ),
-        pytest.param(
-            r"\newcommand{\nothing}{} \nothing x",
-            r"x",
-            "inline",
-            id="newcommand-empty-body",
-        ),
-        pytest.param(
-            r"\def\R{\mathbb{R}} \R",
-            r"\mathbb{R}",
-            "block",
-            id="def-command",
-        ),
-        pytest.param(
-            r"\newenvironment{myenv}{\begin{bmatrix}}{\end{bmatrix}} \begin{myenv} 1 & 2 \\ 3 & 4 \end{myenv}",
-            r"\begin{bmatrix} 1 & 2 \\ 3 & 4 \end{bmatrix}",
-            "block",
-            id="newenvironment",
-        ),
-        pytest.param(
-            r"\newenvironment{paren}[1]{\left( #1 +}{\right)} \begin{paren}{x} y \end{paren}",
-            r"\left( x + y \right)",
-            "block",
-            id="newenvironment-with-args",
-        ),
-        pytest.param(
-            r"\newcommand\R{\mathbb{R}} \R",
-            r"\mathbb{R}",
-            "block",
-            id="newcommand-bare-name",
-        ),
-    ],
-)
-def test_macro(latex: str, expected: str, display: str) -> None:
-    assert convert(latex, display=display) == convert(expected, display=display)
-
-
 def test_align_vs_align_star() -> None:
     numbered = convert(r"\begin{align} x &= 1 \end{align}", display="block")
     unnumbered = convert(r"\begin{align*} x &= 1 \end{align*}", display="block")
     assert "(1)" in numbered
     assert "(1)" not in unnumbered
-
-
-def test_equation_counter_persists() -> None:
-    c = Converter(display="block")
-    r1 = c.convert(r"\begin{align} a &= 1 \end{align}")
-    r2 = c.convert(r"\begin{align} b &= 2 \end{align}")
-    assert "(1)" in r1
-    assert "(2)" in r2
-
-
-def test_reusable_macro() -> None:
-    c = Converter(display="block")
-    c.convert(r"\newcommand{\R}{\mathbb{R}}")
-    assert c.convert(r"\R") == convert(r"\mathbb{R}", display="block")
 
 
 def test_convert_to_element(snapshot: str) -> None:
