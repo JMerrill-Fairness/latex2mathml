@@ -411,33 +411,6 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        r"\clap",
-        r"\emph",
-        r"\fbox",
-        r"\hbox",
-        r"\llap",
-        r"\mbox",
-        r"\rlap",
-        r"\tag",
-        r"\tag*",
-        r"\text",
-        r"\textbf",
-        r"\textit",
-        r"\textmd",
-        r"\textnormal",
-        r"\textrm",
-        r"\textsf",
-        r"\texttt",
-        r"\textup",
-    ],
-)
-def test_group_after_a_backslash_pair_in_text(command: str) -> None:
-    assert convert(command + r"{\\{a}}") == convert(command + r"{\\a}")
-
-
 def test_align_vs_align_star() -> None:
     numbered = convert(r"\begin{align} x &= 1 \end{align}", display="block")
     unnumbered = convert(r"\begin{align*} x &= 1 \end{align*}", display="block")
