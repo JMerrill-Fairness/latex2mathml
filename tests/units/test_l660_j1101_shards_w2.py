@@ -342,7 +342,8 @@ def test_converter_compile_patterns() -> None:
     )
     assert convert(r"\text{cost \$5 and $x$ {b} \{c\}}", display="block") == (
         '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow>'
-        "<mtext>cost&#x000A0;\\$5&#x000A0;and&#x000A0;$x$&#x000A0;b&#x000A0;\\{c\\}</mtext></mrow></math>"
+        "<mtext>cost&#x000A0;\\$5&#x000A0;and&#x000A0;</mtext><mrow><mi>x</mi></mrow>"
+        "<mtext>&#x000A0;b&#x000A0;\\{c\\}</mtext></mrow></math>"
     )
     assert convert(r"1.5 1. .5 a1 3.x", display="block") == (
         '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow>'
