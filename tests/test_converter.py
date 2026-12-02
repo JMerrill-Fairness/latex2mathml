@@ -390,6 +390,17 @@ from latex2mathml.converter import convert, convert_to_element
             r"\newenvironment{wrapper}{a +}{+ c} \begin{wrapper} b \end{wrapper}",
             id="newenvironment-multi-node",
         ),
+        pytest.param(r"\text{a {b} c}", id="issue-660-text"),
+        pytest.param(r"\mbox{a {b} c}", id="issue-660-mbox"),
+        pytest.param(r"\hbox{a {b} c}", id="issue-660-hbox"),
+        pytest.param(r"\hbox{a $\frac{1}{2}$}", id="issue-660-hbox-math"),
+        pytest.param(r"\textbf{{a}b}", id="issue-660-textbf"),
+        pytest.param(r"\fbox{a{b}}", id="issue-660-fbox"),
+        pytest.param(r"\tag{a{b}}", id="issue-660-tag"),
+        pytest.param(r"\text{a \{ b}", id="issue-660-escaped-brace"),
+        pytest.param(r"\verb|a{b}|", id="issue-660-verb"),
+        pytest.param(r"\hbox{\\{a}}", id="issue-660-hbox-backslash-pair"),
+        pytest.param("\\hbox{a\\\nb}", id="issue-660-hbox-backslash-before-line-break"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
