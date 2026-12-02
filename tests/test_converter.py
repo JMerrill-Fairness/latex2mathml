@@ -385,6 +385,11 @@ from latex2mathml.converter import convert, convert_to_element
         pytest.param(r"\text{a $x$ and $y$}", id="issue-661-text-two-formulas"),
         pytest.param(r"\text{costs \$5}", id="issue-661-escaped-dollar"),
         pytest.param(r"\verb|a $x$|", id="issue-661-verb"),
+        pytest.param(r"\text{a\\b}", id="issue-661-backslash-pair"),
+        pytest.param(r"\hbox{a\\b}", id="issue-661-hbox-backslash-pair"),
+        pytest.param(r"\text{a\\$x$}", id="issue-661-backslash-pair-before-math"),
+        pytest.param(r"\hbox{a\\}", id="issue-661-backslash-pair-at-end"),
+        pytest.param("\\text{a\\\nb}", id="issue-661-backslash-before-line-break"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -404,6 +409,24 @@ def test_converter(snapshot: str, latex: str) -> None:
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_backslash_pair_before_math_in_text(command: str) -> None:
+    assert convert(command + r"{a\\$x$ b}") == convert(command + r"{a\\}{x}" + command + "{ b}")
 
 
 def test_align_vs_align_star() -> None:
