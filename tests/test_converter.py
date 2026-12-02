@@ -54,6 +54,17 @@ from latex2mathml.converter import convert, convert_to_element
             id="array-with-horizontal-lines",
         ),
         pytest.param(
+            r"\begin{matrix} a \over \color{red} b & c \end{matrix}", id="color-in-a-denominator-within-a-cell"
+        ),
+        pytest.param(
+            r"\begin{matrix} a \over \color{red} b \\ c \end{matrix}", id="color-in-a-denominator-within-a-row"
+        ),
+        pytest.param(r"\begin{matrix} \color{red} a \over b & c \end{matrix}", id="over-after-color-within-a-cell"),
+        pytest.param(
+            r"\def\x{b} \begin{matrix} a \over \x & c \end{matrix}", id="macro-in-a-denominator-within-a-cell"
+        ),
+        pytest.param(r"\def\x{b} \begin{matrix} \color{red} \x & c \end{matrix}", id="macro-after-color-within-a-cell"),
+        pytest.param(
             r"""\begin{bmatrix}
              a_{1,1} & a_{1,2} & \cdots & a_{1,n} \\
              a_{2,1} & a_{2,2} & \cdots & a_{2,n} \\
@@ -390,6 +401,17 @@ from latex2mathml.converter import convert, convert_to_element
         pytest.param(r"\text{a\\$x$}", id="issue-661-backslash-pair-before-math"),
         pytest.param(r"\hbox{a\\}", id="issue-661-backslash-pair-at-end"),
         pytest.param("\\text{a\\\nb}", id="issue-661-backslash-before-line-break"),
+        pytest.param(r"\text{a {b} c}", id="issue-660-text"),
+        pytest.param(r"\mbox{a {b} c}", id="issue-660-mbox"),
+        pytest.param(r"\hbox{a {b} c}", id="issue-660-hbox"),
+        pytest.param(r"\hbox{a $\frac{1}{2}$}", id="issue-660-hbox-math"),
+        pytest.param(r"\textbf{{a}b}", id="issue-660-textbf"),
+        pytest.param(r"\fbox{a{b}}", id="issue-660-fbox"),
+        pytest.param(r"\tag{a{b}}", id="issue-660-tag"),
+        pytest.param(r"\text{a \{ b}", id="issue-660-escaped-brace"),
+        pytest.param(r"\verb|a{b}|", id="issue-660-verb"),
+        pytest.param(r"\hbox{\\{a}}", id="issue-660-hbox-backslash-pair"),
+        pytest.param("\\hbox{a\\\nb}", id="issue-660-hbox-backslash-before-line-break"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
