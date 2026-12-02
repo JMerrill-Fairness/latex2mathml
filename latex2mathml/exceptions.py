@@ -56,3 +56,7 @@ class InvalidNumberOfArgumentsError(Exception):
 
 class MaxMacroDepthExceededError(RecursionError):
     pass
+
+
+class MaxMacroExpansionsExceededError(RecursionError):
+    pass

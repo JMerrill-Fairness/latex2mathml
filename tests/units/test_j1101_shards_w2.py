@@ -9,7 +9,7 @@ from latex2mathml.exceptions import (
     MaxMacroDepthExceededError,
     NoAvailableTokensError,
 )
-from latex2mathml.walker import MAX_MACRO_DEPTH, Node, _parse_def, _parse_newcommand, _walk
+from latex2mathml.walker import MAX_MACRO_DEPTH, Node, _parse_def, _parse_newcommand, _Tokens, _walk
 
 # ---------------------------------------------------------------- _parse_newcommand (walker.py:647)
 
@@ -174,15 +174,15 @@ def test_def_adversarial_tokens_give_same_result_twice_and_only_documented_error
 
 @pytest.mark.parametrize("token", ["", " ", "\n", "\r\n", "\x00", "é", "é", "⁠", "\"' ; -- x", "<b>"])
 def test_walk_keeps_string_tokens_as_given(token: str) -> None:
-    assert _walk(iter([token])) == [Node(token=token)]
-    assert _walk(iter(["a", token, "b"])) == [Node(token="a"), Node(token=token), Node(token="b")]
+    assert _walk(_Tokens([token])) == [Node(token=token)]
+    assert _walk(_Tokens(["a", token, "b"])) == [Node(token="a"), Node(token=token), Node(token="b")]
 
 
 def test_walk_terminator_and_limit_when_omitted_are_none_and_zero() -> None:
-    assert _walk(iter(["}"])) == [Node(token="}")]
-    assert _walk(iter(["x"]), terminator=None) == [Node(token="x")]
-    assert _walk(iter(["x"])) == [Node(token="x")]
-    assert _walk(iter(["a", "b", "c"])) == [Node(token="a"), Node(token="b"), Node(token="c")]
+    assert _walk(_Tokens(["}"])) == [Node(token="}")]
+    assert _walk(_Tokens(["x"]), terminator=None) == [Node(token="x")]
+    assert _walk(_Tokens(["x"])) == [Node(token="x")]
+    assert _walk(_Tokens(["a", "b", "c"])) == [Node(token="a"), Node(token="b"), Node(token="c")]
 
 
 @pytest.mark.parametrize(
@@ -196,7 +196,7 @@ def test_walk_terminator_and_limit_when_omitted_are_none_and_zero() -> None:
     ],
 )
 def test_walk_limit_stops_at_exact_count(limit: int, expected: list[str]) -> None:
-    assert _walk(iter(["a", "b", "c", "d"]), limit=limit) == [Node(token=t) for t in expected]
+    assert _walk(_Tokens(["a", "b", "c", "d"]), limit=limit) == [Node(token=t) for t in expected]
 
 
 @pytest.mark.parametrize(
@@ -204,7 +204,7 @@ def test_walk_limit_stops_at_exact_count(limit: int, expected: list[str]) -> Non
     [(True, commands.LIMITS), (False, None)],
 )
 def test_walk_block_flag_decides_limits_on_summation(block: bool, modifier: str | None) -> None:
-    result = _walk(iter([commands.SUMMATION, "_", "1"]), block=block)
+    result = _walk(_Tokens([commands.SUMMATION, "_", "1"]), block=block)
     assert len(result) == 1
     assert result[0].token == "_"
     assert result[0].modifier == modifier
@@ -212,9 +212,9 @@ def test_walk_block_flag_decides_limits_on_summation(block: bool, modifier: str 
 
 def test_walk_limit_and_depth_both_int_at_macro_depth_boundary() -> None:
     macros = {"\\foo": (["x"], 0)}
-    assert _walk(iter(["\\foo"]), macros=macros, limit=1, depth=MAX_MACRO_DEPTH - 1) == [Node(token="x")]
+    assert _walk(_Tokens(["\\foo"], depth=MAX_MACRO_DEPTH - 1), macros=macros, limit=1) == [Node(token="x")]
     with pytest.raises(MaxMacroDepthExceededError):
-        _walk(iter(["\\foo"]), macros=macros, limit=1, depth=MAX_MACRO_DEPTH)
+        _walk(_Tokens(["\\foo"], depth=MAX_MACRO_DEPTH), macros=macros, limit=1)
 
 
 @pytest.mark.parametrize(
@@ -245,7 +245,7 @@ def test_walk_factor_combinations_pairwise(
 ) -> None:
     result: object
     try:
-        result = _walk(iter(tokens), terminator=terminator, limit=limit, block=block, macros=macros, depth=depth)
+        result = _walk(_Tokens(tokens, depth=depth), terminator=terminator, limit=limit, block=block, macros=macros)
     except NoAvailableTokensError:
         result = "raise"
     assert result == expected
@@ -268,32 +268,32 @@ def test_walk_factor_combinations_pairwise(
 def test_walk_loop_first_middle_last_and_no_terminator(
     tokens: list[str], terminator: str | None, expected: list[Node]
 ) -> None:
-    assert _walk(iter(tokens), terminator=terminator) == expected
+    assert _walk(_Tokens(tokens), terminator=terminator) == expected
 
 
 def test_walk_loop_counts_zero_one_and_two_tokens() -> None:
     outcome: object
     try:
-        outcome = _walk(iter([]))
+        outcome = _walk(_Tokens([]))
     except NoAvailableTokensError as error:
         outcome = error.__class__
     assert outcome is NoAvailableTokensError
-    assert _walk(iter(["a"])) == [Node(token="a")]
-    assert _walk(iter(["a", "b"])) == [Node(token="a"), Node(token="b")]
+    assert _walk(_Tokens(["a"])) == [Node(token="a")]
+    assert _walk(_Tokens(["a", "b"])) == [Node(token="a"), Node(token="b")]
 
 
 def test_walk_loop_zero_tokens_raises() -> None:
     with pytest.raises(NoAvailableTokensError) as info:
-        _walk(iter([]))
+        _walk(_Tokens([]))
     assert info.type is NoAvailableTokensError
 
 
 def test_walk_empty_macro_expansion_at_end_of_left_is_missing_right() -> None:
     with pytest.raises(ExtraLeftOrMissingRightError):
-        _walk(iter(["\\left", "(", "\\foo"]), macros={"\\foo": ([], 0)})
+        _walk(_Tokens(["\\left", "(", "\\foo"]), macros={"\\foo": ([], 0)})
     with pytest.raises(ExtraLeftOrMissingRightError):
-        _walk(iter(["\\left", "(", "x"]))
-    left = _walk(iter(["\\left", "(", "x", "\\right", ")"]))
+        _walk(_Tokens(["\\left", "(", "x"]))
+    left = _walk(_Tokens(["\\left", "(", "x", "\\right", ")"]))
     assert left[0].children == (Node(token="x"), Node(token="\\right", delimiter=")"))
 
 
@@ -309,7 +309,7 @@ def test_walk_empty_macro_expansion_at_end_of_left_is_missing_right() -> None:
 def test_walk_double_script_boundary(tokens: list[str], expected: object) -> None:
     outcome: object
     try:
-        outcome = len(_walk(iter(tokens)))
+        outcome = len(_walk(_Tokens(tokens)))
     except (DoubleSuperscriptsError, DoubleSubscriptsError) as error:
         outcome = type(error)
     assert outcome == expected
@@ -317,10 +317,10 @@ def test_walk_double_script_boundary(tokens: list[str], expected: object) -> Non
 
 def test_walk_limit_inside_macro_expansion_is_remaining_count() -> None:
     macros = {"\\foo": (["b", "c"], 0)}
-    tokens = iter(["a", "\\foo", "z"])
+    tokens = _Tokens(["a", "\\foo", "z"])
     assert _walk(tokens, macros=macros, limit=3) == [Node(token="a"), Node(token="b"), Node(token="c")]
     assert list(tokens) == ["z"]
-    assert _walk(iter(["a", "\\foo", "z"]), macros=macros, limit=0) == [
+    assert _walk(_Tokens(["a", "\\foo", "z"]), macros=macros, limit=0) == [
         Node(token="a"),
         Node(token="b"),
         Node(token="c"),
@@ -338,7 +338,7 @@ def test_walk_limit_inside_macro_expansion_is_remaining_count() -> None:
     ],
 )
 def test_walk_right_and_middle_guard_accepts(tokens: list[str], terminator: str | None, expected: list[Node]) -> None:
-    assert _walk(iter(tokens), terminator=terminator) == expected
+    assert _walk(_Tokens(tokens), terminator=terminator) == expected
 
 
 @pytest.mark.parametrize(
@@ -352,18 +352,18 @@ def test_walk_right_and_middle_guard_accepts(tokens: list[str], terminator: str 
 )
 def test_walk_right_or_middle_without_left_raises(tokens: list[str], terminator: str | None) -> None:
     with pytest.raises(ExtraLeftOrMissingRightError) as info:
-        _walk(iter(tokens), terminator=terminator)
+        _walk(_Tokens(tokens), terminator=terminator)
     assert info.type is ExtraLeftOrMissingRightError
 
 
 def test_walk_omitted_macros_argument_is_fresh_per_call() -> None:
     macros: dict = {}
-    _walk(iter(["\\newcommand", "{", "\\foo", "}", "{", "x", "}", "\\foo"]), macros=macros)
+    _walk(_Tokens(["\\newcommand", "{", "\\foo", "}", "{", "x", "}", "\\foo"]), macros=macros)
     assert macros == {"\\foo": (["x"], 0)}
-    assert _walk(iter(["\\foo"])) == [Node(token="\\foo")]
+    assert _walk(_Tokens(["\\foo"])) == [Node(token="\\foo")]
 
 
 def test_walk_macro_lookup_is_membership_not_substring() -> None:
     macros = {"\\foo": (["x"], 0)}
-    assert _walk(iter(["\\foo", "\\baz"]), macros=macros) == [Node(token="x"), Node(token="\\baz")]
-    assert _walk(iter(["\\fo", "\\foob"]), macros=macros) == [Node(token="\\fo"), Node(token="\\foob")]
+    assert _walk(_Tokens(["\\foo", "\\baz"]), macros=macros) == [Node(token="x"), Node(token="\\baz")]
+    assert _walk(_Tokens(["\\fo", "\\foob"]), macros=macros) == [Node(token="\\fo"), Node(token="\\foob")]

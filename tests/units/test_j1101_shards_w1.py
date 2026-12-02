@@ -10,14 +10,14 @@ from latex2mathml.exceptions import (
     NoAvailableTokensError,
 )
 from latex2mathml.tokenizer import tokenize
-from latex2mathml.walker import Node, _arguments, _next_token, _walk, walk
+from latex2mathml.walker import Node, _arguments, _next_token, _Tokens, _walk, walk
 
 
 def test_walk_macro_depth_limit_is_typed_error() -> None:
     with pytest.raises(MaxMacroDepthExceededError, match=r"Maximum macro expansion depth \(100\) exceeded") as info:
-        _walk(iter(["\\a"]), macros={"\\a": (["\\a"], 0)}, depth=100)
+        _walk(_Tokens(["\\a"], depth=100), macros={"\\a": (["\\a"], 0)})
     assert type(info.value) is MaxMacroDepthExceededError
-    assert _walk(iter(["\\a"]), macros={"\\a": (["x"], 0)}, depth=99) == [Node(token="x")]
+    assert _walk(_Tokens(["\\a"], depth=99), macros={"\\a": (["x"], 0)}) == [Node(token="x")]
 
 
 def test_walk_self_referencing_newcommand_raises_typed_error() -> None:
@@ -27,9 +27,9 @@ def test_walk_self_referencing_newcommand_raises_typed_error() -> None:
 
 
 def test_walk_not_negates_symbol_through_arguments() -> None:
-    assert _walk(iter(list(tokenize(r"\not\in x")))) == [Node(token="\\nin"), Node(token="x")]
-    assert _walk(iter(list(tokenize(r"\not a")))) == [Node(token="\\not"), Node(token="a")]
-    assert _walk(iter(list(tokenize(r"\not\not\in")))) == [Node(token="\\not"), Node(token="\\nin")]
+    assert _walk(_Tokens(list(tokenize(r"\not\in x")))) == [Node(token="\\nin"), Node(token="x")]
+    assert _walk(_Tokens(list(tokenize(r"\not a")))) == [Node(token="\\not"), Node(token="a")]
+    assert _walk(_Tokens(list(tokenize(r"\not\not\in")))) == [Node(token="\\not"), Node(token="\\nin")]
 
 
 def test_walk_abovewithdelims_strips_backslash_from_delimiters() -> None:
@@ -50,24 +50,24 @@ def test_walk_superscript_without_operand_takes_empty_fallback() -> None:
     assert walk("^2") == [
         Node(token="^", children=(Node(token=""), Node(token="2"))),
     ]
-    assert _walk(iter(["^", "2"])) == [
+    assert _walk(_Tokens(["^", "2"])) == [
         Node(token="^", children=(Node(token=""), Node(token="2"))),
     ]
-    assert _walk(iter(["_", "2"])) == [
+    assert _walk(_Tokens(["_", "2"])) == [
         Node(token="_", children=(Node(token=""), Node(token="2"))),
     ]
 
 
 def test_walk_repeated_calls_do_not_share_state() -> None:
-    first = _walk(iter(list(tokenize(r"\newcommand{\a}{x}\a"))))
+    first = _walk(_Tokens(list(tokenize(r"\newcommand{\a}{x}\a"))))
     assert first == [Node(token="x")]
-    assert _walk(iter(["\\a"])) == [Node(token="\\a")]
-    assert _walk(iter(list(tokenize("a^2")))) == [Node(token="^", children=(Node(token="a"), Node(token="2")))]
-    assert _walk(iter(list(tokenize("a^2")))) == [Node(token="^", children=(Node(token="a"), Node(token="2")))]
+    assert _walk(_Tokens(["\\a"])) == [Node(token="\\a")]
+    assert _walk(_Tokens(list(tokenize("a^2")))) == [Node(token="^", children=(Node(token="a"), Node(token="2")))]
+    assert _walk(_Tokens(list(tokenize("a^2")))) == [Node(token="^", children=(Node(token="a"), Node(token="2")))]
 
 
 def test_walk_returns_list_of_nodes_with_every_field() -> None:
-    result = _walk(iter(list(tokenize(r"a^2\text{x}"))))
+    result = _walk(_Tokens(list(tokenize(r"a^2\text{x}"))))
     assert type(result) is list
     assert result == [
         Node(token="^", children=(Node(token="a"), Node(token="2"))),
@@ -77,11 +77,11 @@ def test_walk_returns_list_of_nodes_with_every_field() -> None:
 
 def test_walk_consumes_iterator_lazily_and_handles_sizes() -> None:
     with pytest.raises(NoAvailableTokensError) as info:
-        _walk(iter([]))
+        _walk(_Tokens([]))
     assert type(info.value) is NoAvailableTokensError
-    assert _walk(iter(["x"])) == [Node(token="x")]
-    assert _walk(iter(["a", "b"])) == [Node(token="a"), Node(token="b")]
-    remaining = iter(["a", "}", "b"])
+    assert _walk(_Tokens(["x"])) == [Node(token="x")]
+    assert _walk(_Tokens(["a", "b"])) == [Node(token="a"), Node(token="b")]
+    remaining = _Tokens(["a", "}", "b"])
     assert _walk(remaining, terminator="}") == [Node(token="a"), Node(token="}")]
     assert next(remaining) == "b"
 
@@ -90,21 +90,21 @@ def test_walk_consumes_iterator_lazily_and_handles_sizes() -> None:
         yield "}"
         raise RuntimeError("pulled past the terminator")
 
-    assert _walk(source(), terminator="}") == [Node(token="a"), Node(token="}")]
+    assert _walk(_Tokens(source()), terminator="}") == [Node(token="a"), Node(token="}")]
 
 
 def test_walk_macros_empty_one_and_two_entries() -> None:
-    assert _walk(iter(["\\a"]), macros={}) == [Node(token="\\a")]
-    assert _walk(iter(["\\a"])) == [Node(token="\\a")]
-    assert _walk(iter(["\\a"]), macros={"\\a": (["x"], 0)}) == [Node(token="x")]
-    assert _walk(iter(["\\a", "\\b"]), macros={"\\a": (["x"], 0), "\\b": (["y"], 0)}) == [
+    assert _walk(_Tokens(["\\a"]), macros={}) == [Node(token="\\a")]
+    assert _walk(_Tokens(["\\a"])) == [Node(token="\\a")]
+    assert _walk(_Tokens(["\\a"]), macros={"\\a": (["x"], 0)}) == [Node(token="x")]
+    assert _walk(_Tokens(["\\a", "\\b"]), macros={"\\a": (["x"], 0), "\\b": (["y"], 0)}) == [
         Node(token="x"),
         Node(token="y"),
     ]
 
 
 def test_walk_left_right_nests_and_keeps_macros() -> None:
-    assert _walk(iter(list(tokenize(r"\left( \left[ x \right] \right)")))) == [
+    assert _walk(_Tokens(list(tokenize(r"\left( \left[ x \right] \right)")))) == [
         Node(
             token="\\left",
             delimiter="(",
@@ -213,46 +213,46 @@ def test_tokenize_is_lazy_and_single_pass() -> None:
 
 def test_arguments_too_few_tokens_raises() -> None:
     with pytest.raises(NoAvailableTokensError) as info:
-        _arguments(iter(["a"]), 2, None, {})
+        _arguments(_Tokens(["a"]), 2, None, {})
     assert type(info.value) is NoAvailableTokensError
 
 
 def test_arguments_repeated_calls_are_independent() -> None:
-    assert _arguments(iter(["a", "b"]), 2, None, {}) == (Node(token="a"), Node(token="b"))
-    assert _arguments(iter(["a", "b"]), 2, None, {}) == (Node(token="a"), Node(token="b"))
-    assert _arguments(iter(["c"]), 1, None, {}) == (Node(token="c"),)
+    assert _arguments(_Tokens(["a", "b"]), 2, None, {}) == (Node(token="a"), Node(token="b"))
+    assert _arguments(_Tokens(["a", "b"]), 2, None, {}) == (Node(token="a"), Node(token="b"))
+    assert _arguments(_Tokens(["c"]), 1, None, {}) == (Node(token="c"),)
 
 
 def test_arguments_returns_tuple_of_nodes() -> None:
-    result = _arguments(iter(["a", "^", "2"]), 1, None, {})
+    result = _arguments(_Tokens(["a", "^", "2"]), 1, None, {})
     assert type(result) is tuple
     assert result == (Node(token="a"),)
-    result = _arguments(iter(["a", "b"]), 2, None, {})
+    result = _arguments(_Tokens(["a", "b"]), 2, None, {})
     assert type(result) is tuple
     assert result == (Node(token="a"), Node(token="b"))
 
 
 def test_arguments_real_iterator_and_sizes() -> None:
-    remaining = iter(["a", "b", "c"])
+    remaining = _Tokens(["a", "b", "c"])
     assert _arguments(remaining, 1, None, {}) == (Node(token="a"),)
     assert next(remaining) == "b"
     with pytest.raises(NoAvailableTokensError) as info:
-        _arguments(iter([]), 1, None, {})
+        _arguments(_Tokens([]), 1, None, {})
     assert type(info.value) is NoAvailableTokensError
-    assert _arguments((t for t in ["x"]), 1, None, {}) == (Node(token="x"),)
-    assert _arguments(iter(["a", "b"]), 2, None, {}) == (Node(token="a"), Node(token="b"))
+    assert _arguments(_Tokens(t for t in ["x"]), 1, None, {}) == (Node(token="x"),)
+    assert _arguments(_Tokens(["a", "b"]), 2, None, {}) == (Node(token="a"), Node(token="b"))
 
 
 def test_arguments_str_tokens_including_space_and_unicode() -> None:
-    assert _arguments(iter([" ", "x"]), 2, None, {}) == (Node(token=" "), Node(token="x"))
-    assert _arguments(iter(["é"]), 1, None, {}) == (Node(token="é"),)
+    assert _arguments(_Tokens([" ", "x"]), 2, None, {}) == (Node(token=" "), Node(token="x"))
+    assert _arguments(_Tokens(["é"]), 1, None, {}) == (Node(token="é"),)
 
 
 def test_arguments_count_one_two_four() -> None:
     tokens = ["a", "b", "c", "d"]
-    assert _arguments(iter(tokens), 1, None, {}) == (Node(token="a"),)
-    assert _arguments(iter(tokens), 2, None, {}) == (Node(token="a"), Node(token="b"))
-    assert _arguments(iter(tokens), 4, None, {}) == (
+    assert _arguments(_Tokens(tokens), 1, None, {}) == (Node(token="a"),)
+    assert _arguments(_Tokens(tokens), 2, None, {}) == (Node(token="a"), Node(token="b"))
+    assert _arguments(_Tokens(tokens), 4, None, {}) == (
         Node(token="a"),
         Node(token="b"),
         Node(token="c"),
@@ -261,8 +261,8 @@ def test_arguments_count_one_two_four() -> None:
 
 
 def test_arguments_macros_empty_and_defined() -> None:
-    assert _arguments(iter(["\\a"]), 1, None, {}) == (Node(token="\\a"),)
-    assert _arguments(iter(["\\a"]), 1, None, {"\\a": (["x"], 0)}) == (Node(token="x"),)
+    assert _arguments(_Tokens(["\\a"]), 1, None, {}) == (Node(token="\\a"),)
+    assert _arguments(_Tokens(["\\a"]), 1, None, {"\\a": (["x"], 0)}) == (Node(token="x"),)
 
 
 @pytest.mark.parametrize(
@@ -314,7 +314,7 @@ def test_arguments_pairwise_factor_combinations(
 ) -> None:
     got: object
     try:
-        got = _arguments(iter(tokens), count, terminator, macros)
+        got = _arguments(_Tokens(tokens), count, terminator, macros)
     except NoAvailableTokensError as caught:
         got = type(caught)
     assert got == (expected if error is None else error)

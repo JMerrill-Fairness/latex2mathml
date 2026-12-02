@@ -19,6 +19,7 @@ from latex2mathml.walker import (
     _consume_brace_arg,
     _parse_def,
     _parse_optional_int,
+    _Tokens,
     _unwrap_token,
     walk,
 )
@@ -167,34 +168,34 @@ def test_parse_optional_int_generated_inputs_raise_only_documented() -> None:
 
 
 def test_arguments_terminator_none_empty_and_set_differ() -> None:
-    assert _arguments(iter(["a", "}", "b"]), 3, None, {}) == (Node(token="a"), Node(token="}"), Node(token="b"))
+    assert _arguments(_Tokens(["a", "}", "b"]), 3, None, {}) == (Node(token="a"), Node(token="}"), Node(token="b"))
     with pytest.raises(NoAvailableTokensError) as info:
-        _arguments(iter(["a", "}", "b"]), 3, "}", {})
+        _arguments(_Tokens(["a", "}", "b"]), 3, "}", {})
     assert type(info.value) is NoAvailableTokensError
     with pytest.raises(NoAvailableTokensError):
-        _arguments(iter(["a", "", "b"]), 3, "", {})
-    assert _arguments(iter(["a", "", "b"]), 2, "", {}) == (Node(token="a"), Node(token=""))
+        _arguments(_Tokens(["a", "", "b"]), 3, "", {})
+    assert _arguments(_Tokens(["a", "", "b"]), 2, "", {}) == (Node(token="a"), Node(token=""))
 
 
 def test_arguments_count_on_point() -> None:
-    assert _arguments(iter(["a", "b"]), 1, None, {}) == (Node(token="a"),)
-    assert _arguments(iter(["a", "b"]), 2, None, {}) == (Node(token="a"), Node(token="b"))
+    assert _arguments(_Tokens(["a", "b"]), 1, None, {}) == (Node(token="a"),)
+    assert _arguments(_Tokens(["a", "b"]), 2, None, {}) == (Node(token="a"), Node(token="b"))
     with pytest.raises(NoAvailableTokensError) as info:
-        _arguments(iter(["a", "b"]), 3, None, {})
+        _arguments(_Tokens(["a", "b"]), 3, None, {})
     assert type(info.value) is NoAvailableTokensError
 
 
 def test_arguments_macro_depth_limit_and_one_past() -> None:
     chain = {f"\\m{i}": ([f"\\m{i + 1}"], 0) for i in range(MAX_MACRO_DEPTH - 1)}
     chain[f"\\m{MAX_MACRO_DEPTH - 1}"] = (["x"], 0)
-    assert _arguments(iter(["\\m0"]), 1, None, chain) == (Node(token="x"),)
-    assert _arguments(iter(["\\m0", "b"]), 1, None, chain) == (Node(token="x"),)
-    assert _arguments(iter(["\\m0", "}", "b"]), 2, "}", chain) == (Node(token="x"), Node(token="}"))
+    assert _arguments(_Tokens(["\\m0"]), 1, None, chain) == (Node(token="x"),)
+    assert _arguments(_Tokens(["\\m0", "b"]), 1, None, chain) == (Node(token="x"),)
+    assert _arguments(_Tokens(["\\m0", "}", "b"]), 2, "}", chain) == (Node(token="x"), Node(token="}"))
 
     longer = {f"\\m{i}": ([f"\\m{i + 1}"], 0) for i in range(MAX_MACRO_DEPTH)}
     longer[f"\\m{MAX_MACRO_DEPTH}"] = (["x"], 0)
     with pytest.raises(MaxMacroDepthExceededError) as info:
-        _arguments(iter(["\\m0"]), 1, None, longer)
+        _arguments(_Tokens(["\\m0"]), 1, None, longer)
     assert type(info.value) is MaxMacroDepthExceededError
     assert str(info.value) == f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded"
 
@@ -202,9 +203,9 @@ def test_arguments_macro_depth_limit_and_one_past() -> None:
 def test_arguments_expansion_keeps_macro_table_as_given() -> None:
     macros = {"\\foo": (["x"], 0)}
     before = copy.deepcopy(macros)
-    assert _arguments(iter(["\\foo", "b"]), 2, None, macros) == (Node(token="x"), Node(token="b"))
+    assert _arguments(_Tokens(["\\foo", "b"]), 2, None, macros) == (Node(token="x"), Node(token="b"))
     assert macros == before
-    assert _arguments(iter(["\\foo", "b"]), 2, None, macros) == (Node(token="x"), Node(token="b"))
+    assert _arguments(_Tokens(["\\foo", "b"]), 2, None, macros) == (Node(token="x"), Node(token="b"))
     assert macros == before
 
 
