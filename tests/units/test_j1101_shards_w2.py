@@ -329,7 +329,7 @@ def test_converter_compile_patterns() -> None:
     assert convert(r"\hbox{a $\$x$ \\ \}}", display="block") == (
         '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow>'
         '<mstyle displaystyle="false" scriptlevel="0"><mtext>a&#x000A0;</mtext>'
-        "<mrow><mi>&#x00024;</mi><mi>x</mi></mrow><mtext>&#x000A0;\\&#x000A0;\\}</mtext></mstyle></mrow></math>"
+        "<mrow><mi>&#x00024;</mi><mi>x</mi></mrow><mtext>&#x000A0;\\\\&#x000A0;\\}</mtext></mstyle></mrow></math>"
     )
     assert convert(r"\hbox{x $y}", display="block") == (
         '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow>'

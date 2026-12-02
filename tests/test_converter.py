@@ -388,6 +388,8 @@ from latex2mathml.converter import convert, convert_to_element
         pytest.param(r"\tag{a{b}}", id="issue-660-tag"),
         pytest.param(r"\text{a \{ b}", id="issue-660-escaped-brace"),
         pytest.param(r"\verb|a{b}|", id="issue-660-verb"),
+        pytest.param(r"\hbox{\\{a}}", id="issue-660-hbox-backslash-pair"),
+        pytest.param("\\hbox{a\\\nb}", id="issue-660-hbox-backslash-before-line-break"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -407,6 +409,33 @@ def test_converter(snapshot: str, latex: str) -> None:
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\clap",
+        r"\emph",
+        r"\fbox",
+        r"\hbox",
+        r"\llap",
+        r"\mbox",
+        r"\rlap",
+        r"\tag",
+        r"\tag*",
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_group_after_a_backslash_pair_in_text(command: str) -> None:
+    assert convert(command + r"{\\{a}}") == convert(command + r"{\\a}")
 
 
 def test_align_vs_align_star() -> None:
