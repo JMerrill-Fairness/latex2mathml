@@ -9,7 +9,7 @@ from latex2mathml.exceptions import (
     NoAvailableTokensError,
     NumeratorNotFoundError,
 )
-from latex2mathml.walker import CELL_BOUNDARIES, Node, _walk, walk
+from latex2mathml.walker import CELL_BOUNDARIES, Node, _Tokens, _walk, walk
 
 MACRO_X = {"\\X": (["x"], 0)}
 COLOR_RED = {"mathcolor": "red"}
@@ -22,28 +22,28 @@ def test_limits_with_no_base_operator_raises_limits_error() -> None:
 
 
 def test_omitted_stops_is_empty_so_no_boundary_ends_the_walk() -> None:
-    assert _walk.__defaults__ == (None, 0, False, None, 0, ())
-    assert _walk(iter(["a", "&", "b"])) == [Node(token="a"), Node(token="&"), Node(token="b")]
-    assert _walk(iter(["a", "&", "b"])) == [Node(token="a"), Node(token="&"), Node(token="b")]
-    assert _walk(iter([commands.DOUBLEBACKSLASH, "c"])) == [Node(token=commands.DOUBLEBACKSLASH), Node(token="c")]
+    assert _walk.__defaults__ == (None, 0, False, None, ())
+    assert _walk(_Tokens(["a", "&", "b"])) == [Node(token="a"), Node(token="&"), Node(token="b")]
+    assert _walk(_Tokens(["a", "&", "b"])) == [Node(token="a"), Node(token="&"), Node(token="b")]
+    assert _walk(_Tokens([commands.DOUBLEBACKSLASH, "c"])) == [Node(token=commands.DOUBLEBACKSLASH), Node(token="c")]
 
 
 def test_omitted_stops_keeps_one_two_and_three_tokens_in_order() -> None:
-    assert _walk(iter(["a"])) == [Node(token="a")]
-    assert _walk(iter(["a", "&"])) == [Node(token="a"), Node(token="&")]
-    assert _walk(iter(["&", "a", "&"])) == [Node(token="&"), Node(token="a"), Node(token="&")]
+    assert _walk(_Tokens(["a"])) == [Node(token="a")]
+    assert _walk(_Tokens(["a", "&"])) == [Node(token="a"), Node(token="&")]
+    assert _walk(_Tokens(["&", "a", "&"])) == [Node(token="&"), Node(token="a"), Node(token="&")]
 
 
 def test_omitted_stops_keeps_text_tokens_as_their_own_nodes() -> None:
     tokens = ["", " ", "\n", "\r\n", "\x00", "é", "⁠"]
-    assert _walk(iter(tokens)) == [Node(token=t) for t in tokens]
+    assert _walk(_Tokens(tokens)) == [Node(token=t) for t in tokens]
 
 
 def test_empty_left_operand_is_taken_only_when_the_cell_has_none() -> None:
-    assert _walk(iter(["a", "^", "2"])) == [
+    assert _walk(_Tokens(["a", "^", "2"])) == [
         Node(token=commands.SUPERSCRIPT, children=(Node(token="a"), Node(token="2")))
     ]
-    assert _walk(iter(["a", "&", "^", "2"])) == [
+    assert _walk(_Tokens(["a", "&", "^", "2"])) == [
         Node(token="a"),
         Node(token="&"),
         Node(token=commands.SUPERSCRIPT, children=(Node(token=""), Node(token="2"))),
@@ -59,7 +59,7 @@ def test_color_argument_expands_macros_in_its_group() -> None:
         Node(token="&"),
         Node(token="y"),
     ]
-    assert _walk(iter([commands.COLOR, "red", "x", "}", "y"]), terminator="}") == [
+    assert _walk(_Tokens([commands.COLOR, "red", "x", "}", "y"]), terminator="}") == [
         Node(token=commands.COLOR, children=(Node(token="x"),), attributes=COLOR_RED),
         Node(token="}"),
     ]
@@ -99,13 +99,13 @@ def test_color_sibling_needs_children_and_a_closing_boundary() -> None:
 
 
 def test_stops_match_whole_tokens_only() -> None:
-    assert _walk(iter(["&&", "a&", "&"]), stops=("&",)) == [
+    assert _walk(_Tokens(["&&", "a&", "&"]), stops=("&",)) == [
         Node(token="&&"),
         Node(token="a&"),
         Node(token="&"),
     ]
-    assert _walk(iter(["&", "a"]), stops=("&",)) == [Node(token="&")]
-    assert _walk(iter(["\\leftarrow", "x"]), stops=("\\left",)) == [
+    assert _walk(_Tokens(["&", "a"]), stops=("&",)) == [Node(token="&")]
+    assert _walk(_Tokens(["\\leftarrow", "x"]), stops=("\\left",)) == [
         Node(token="\\leftarrow"),
         Node(token="x"),
     ]
@@ -134,7 +134,7 @@ def test_walk_gives_the_same_nodes_on_a_second_call_and_no_macro_leaks() -> None
 
 
 def test_walk_returns_a_plain_list_of_nodes_with_every_field_pinned() -> None:
-    result = _walk(iter(["a"]))
+    result = _walk(_Tokens(["a"]))
     assert type(result) is list
     assert type(result[0]) is Node
     assert result[0]._asdict() == {
@@ -146,62 +146,64 @@ def test_walk_returns_a_plain_list_of_nodes_with_every_field_pinned() -> None:
         "attributes": None,
         "modifier": None,
     }
-    assert _walk(iter(["{", "a", "}"])) == [Node(token=commands.BRACES, children=(Node(token="a"),))]
+    assert _walk(_Tokens(["{", "a", "}"])) == [Node(token=commands.BRACES, children=(Node(token="a"),))]
 
 
 def test_walk_takes_tokens_from_the_iterator_it_is_given() -> None:
-    tokens = iter(["a", "b", "c"])
+    tokens = _Tokens(["a", "b", "c"])
     assert _walk(tokens, limit=2) == [Node(token="a"), Node(token="b")]
     assert list(tokens) == ["c"]
     with pytest.raises(NoAvailableTokensError) as excinfo:
-        _walk(iter([]))
+        _walk(_Tokens([]))
     assert type(excinfo.value) is NoAvailableTokensError
 
 
 def test_walk_keeps_quotes_markup_and_format_characters_as_ordinary_text() -> None:
     tokens = ['"', "<b>", "; echo injected", "‮", "​"]
-    assert _walk(iter(tokens)) == [Node(token=t) for t in tokens]
+    assert _walk(_Tokens(tokens)) == [Node(token=t) for t in tokens]
 
 
 def test_omitted_terminator_is_none_and_matches_no_token() -> None:
-    assert _walk(iter(["a", "}", "b"])) == [Node(token="a"), Node(token="}"), Node(token="b")]
-    assert _walk(iter(["a"]), terminator=None) == [Node(token="a")]
+    assert _walk(_Tokens(["a", "}", "b"])) == [Node(token="a"), Node(token="}"), Node(token="b")]
+    assert _walk(_Tokens(["a"]), terminator=None) == [Node(token="a")]
 
 
 def test_omitted_arguments_are_not_shared_between_calls() -> None:
-    assert _walk.__defaults__ == (None, 0, False, None, 0, ())
-    first = _walk(iter(["a"]))
+    assert _walk.__defaults__ == (None, 0, False, None, ())
+    first = _walk(_Tokens(["a"]))
     first.append(Node(token="z"))
     assert first == [Node(token="a"), Node(token="z")]
-    assert _walk(iter(["a"])) == [Node(token="a")]
+    assert _walk(_Tokens(["a"])) == [Node(token="a")]
 
 
 def test_omitted_limit_is_zero_and_takes_every_token() -> None:
-    assert _walk(iter(["a", "b", "c"])) == [Node(token="a"), Node(token="b"), Node(token="c")]
-    assert _walk(iter(["a", "b", "c"]), limit=0) == [Node(token="a"), Node(token="b"), Node(token="c")]
+    assert _walk(_Tokens(["a", "b", "c"])) == [Node(token="a"), Node(token="b"), Node(token="c")]
+    assert _walk(_Tokens(["a", "b", "c"]), limit=0) == [Node(token="a"), Node(token="b"), Node(token="c")]
 
 
 def test_omitted_block_is_false_and_leaves_a_summation_script_unlimited() -> None:
     base = [Node(token=commands.SUMMATION), Node(token="2")]
-    assert _walk(iter([commands.SUMMATION, "^", "2"])) == [
+    assert _walk(_Tokens([commands.SUMMATION, "^", "2"])) == [
         Node(token=commands.SUPERSCRIPT, children=tuple(base)),
     ]
-    assert _walk(iter([commands.SUMMATION, "^", "2"]), block=True) == [
+    assert _walk(_Tokens([commands.SUMMATION, "^", "2"]), block=True) == [
         Node(token=commands.SUPERSCRIPT, children=tuple(base), modifier=commands.LIMITS),
     ]
 
 
 def test_macro_dict_is_the_store_and_an_empty_dict_has_nothing() -> None:
     macros: dict[str, tuple[list[str], int]] = {}
-    assert _walk(iter(["\\Q"]), macros=macros) == [Node(token="\\Q")]
-    assert _walk(iter([commands.NEWCOMMAND, "{", "\\Q", "}", "{", "q", "}", "a"]), macros=macros) == [Node(token="a")]
+    assert _walk(_Tokens(["\\Q"]), macros=macros) == [Node(token="\\Q")]
+    assert _walk(_Tokens([commands.NEWCOMMAND, "{", "\\Q", "}", "{", "q", "}", "a"]), macros=macros) == [
+        Node(token="a")
+    ]
     assert macros == {"\\Q": (["q"], 0)}
-    assert _walk(iter(["\\Q"]), macros=macros) == [Node(token="q")]
+    assert _walk(_Tokens(["\\Q"]), macros=macros) == [Node(token="q")]
 
 
 def test_limit_and_depth_are_separate_arguments() -> None:
-    assert _walk(iter(["a", "b", "c"]), limit=2) == [Node(token="a"), Node(token="b")]
-    assert _walk(iter(["a", "b", "c"]), depth=2) == [Node(token="a"), Node(token="b"), Node(token="c")]
+    assert _walk(_Tokens(["a", "b", "c"]), limit=2) == [Node(token="a"), Node(token="b")]
+    assert _walk(_Tokens(["a", "b", "c"], depth=2)) == [Node(token="a"), Node(token="b"), Node(token="c")]
 
 
 @pytest.mark.parametrize(
@@ -348,25 +350,25 @@ def test_walk_pairwise_parameter_combinations(
     expected: list[Node],
 ) -> None:
     assert (
-        _walk(iter(tokens), terminator=terminator, limit=limit, block=block, macros=macros, depth=depth, stops=stops)
+        _walk(_Tokens(tokens, depth=depth), terminator=terminator, limit=limit, block=block, macros=macros, stops=stops)
         == expected
     )
 
 
 def test_loop_over_zero_one_and_two_tokens() -> None:
     with pytest.raises(NoAvailableTokensError) as excinfo:
-        _walk(iter([]))
+        _walk(_Tokens([]))
     assert type(excinfo.value) is NoAvailableTokensError
-    assert _walk(iter(["a"])) == [Node(token="a")]
-    assert _walk(iter(["a", "b"])) == [Node(token="a"), Node(token="b")]
+    assert _walk(_Tokens(["a"])) == [Node(token="a")]
+    assert _walk(_Tokens(["a", "b"])) == [Node(token="a"), Node(token="b")]
 
 
 def test_right_terminator_takes_the_delimiter_after_it() -> None:
-    assert _walk(iter(["a", commands.RIGHT, ")"]), terminator=commands.RIGHT) == [
+    assert _walk(_Tokens(["a", commands.RIGHT, ")"]), terminator=commands.RIGHT) == [
         Node(token="a"),
         Node(token=commands.RIGHT, delimiter=")"),
     ]
-    assert _walk(iter([commands.RIGHT, "("]), terminator=commands.RIGHT) == [
+    assert _walk(_Tokens([commands.RIGHT, "("]), terminator=commands.RIGHT) == [
         Node(token=commands.RIGHT, delimiter="("),
     ]
 
@@ -405,7 +407,7 @@ def test_middle_and_right_outside_their_group_each_decide_on_their_own() -> None
     with pytest.raises(ExtraLeftOrMissingRightError) as excinfo:
         walk(r"x\middle|")
     assert type(excinfo.value) is ExtraLeftOrMissingRightError
-    assert _walk(iter([commands.MIDDLE, "|", "x"]), terminator=commands.RIGHT) == [
+    assert _walk(_Tokens([commands.MIDDLE, "|", "x"]), terminator=commands.RIGHT) == [
         Node(token=commands.MIDDLE, text="|"),
         Node(token="x"),
     ]
@@ -413,7 +415,7 @@ def test_middle_and_right_outside_their_group_each_decide_on_their_own() -> None
 
 def test_macro_definition_is_written_through_the_dict_passed_and_not_shared_when_omitted() -> None:
     macros: dict[str, tuple[list[str], int]] = {}
-    _walk(iter([commands.NEWCOMMAND, "{", "\\Q", "}", "{", "q", "}"]), macros=macros)
+    _walk(_Tokens([commands.NEWCOMMAND, "{", "\\Q", "}", "{", "q", "}"]), macros=macros)
     assert macros == {"\\Q": (["q"], 0)}
     assert walk(r"\Q") == [Node(token="\\Q")]
 

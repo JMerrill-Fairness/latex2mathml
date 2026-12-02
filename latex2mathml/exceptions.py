@@ -48,3 +48,15 @@ class InvalidWidthError(Exception):
 
 class LimitsMustFollowMathOperatorError(Exception):
     pass
+
+
+class InvalidNumberOfArgumentsError(Exception):
+    pass
+
+
+class MaxMacroDepthExceededError(RecursionError):
+    pass
+
+
+class MaxMacroExpansionsExceededError(RecursionError):
+    pass

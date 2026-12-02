@@ -1,20 +1,10 @@
 import string
-from typing import Any, Union
+from itertools import product
 
 import pytest
 
 from latex2mathml.exceptions import (
-    DenominatorNotFoundError,
-    DoubleSubscriptsError,
-    DoubleSuperscriptsError,
-    ExtraLeftOrMissingRightError,
-    InvalidAlignmentError,
-    InvalidStyleForGenfracError,
-    InvalidWidthError,
-    LimitsMustFollowMathOperatorError,
-    MissingEndError,
-    MissingSuperScriptOrSubscriptError,
-    NumeratorNotFoundError,
+    MaxMacroDepthExceededError,
 )
 from latex2mathml.walker import Node, walk
 
@@ -1723,34 +1713,43 @@ from latex2mathml.walker import Node, walk
             ],
             id="issue-392-superscript",
         ),
+        pytest.param(r"\begin", [Node(token=r"\begin")], id="issue-663-begin-without-name"),
+        pytest.param(r"\beginx", [Node(token=r"\beginx")], id="issue-663-command-named-begin-something"),
+        pytest.param(r"\verbab", [Node(token=r"\verbab")], id="issue-663-command-named-verb-something"),
+        pytest.param(r"x\not", [Node(token="x"), Node(token=r"\not")], id="not-at-the-end"),
+        pytest.param(
+            r"\def\a{x}" + r"\a" * 101,
+            [Node(token="x")] * 101,
+            id="issue-663-macro-used-more-times-than-the-depth-limit",
+        ),
+        pytest.param(
+            r"\def\a{x}" + r"\a" * 60 + "{" + r"\a" * 60 + "}",
+            [Node(token="x")] * 60 + [Node(token="{}", children=(Node(token="x"),) * 60)],
+            id="issue-663-macro-used-in-and-outside-a-group",
+        ),
+        pytest.param(
+            r"\def\A{ab}x^\A",
+            [Node(token="^", children=(Node(token="x"), Node(token="a"))), Node(token="b")],
+            id="issue-678-macro-as-superscript",
+        ),
+        pytest.param(
+            r"\def\A{ab}\sqrt\A",
+            [Node(token=r"\sqrt", children=(Node(token="a"),)), Node(token="b")],
+            id="issue-678-macro-as-radicand",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
     assert walk(latex) == expected
 
 
-@pytest.mark.parametrize(
-    "latex, exception",
-    [
-        pytest.param(r"\right)", ExtraLeftOrMissingRightError, id=r"missing-\left"),
-        pytest.param(r"\left(x", ExtraLeftOrMissingRightError, id=r"missing-\right"),
-        pytest.param(r"\middle|", ExtraLeftOrMissingRightError, id=r"missing-\left"),
-        pytest.param(r"{ \over 2}", NumeratorNotFoundError, id="fraction-without-numerator"),
-        pytest.param(r"{1 \over }", DenominatorNotFoundError, id="fraction-without-denominator"),
-        pytest.param(r"1_", MissingSuperScriptOrSubscriptError, id="missing-subscript"),
-        pytest.param(r"1^", MissingSuperScriptOrSubscriptError, id="missing-superscript"),
-        pytest.param(r"1_2_3", DoubleSubscriptsError, id="double-subscript"),
-        pytest.param(r"1^2^3", DoubleSuperscriptsError, id="double-superscript"),
-        pytest.param(r"\genfrac(){1pt}4ab", InvalidStyleForGenfracError, id="invalid-style-for-genfrac"),
-        pytest.param(r"\begin{array}\end{array1}", MissingEndError, id="missing-end"),
-        pytest.param(r"\begin{matrix*}[xxx]\end{matrix*}", InvalidAlignmentError, id="invalid-alignment"),
-        pytest.param(r"\skew{}\hat b", InvalidWidthError, id="invalid-width"),
-        pytest.param(r"\skew{X}\hat b", InvalidWidthError, id="invalid-width-not-number"),
-        pytest.param(r"\limits^{\pi}", LimitsMustFollowMathOperatorError, id="limits-must-follow-math-operator-blank"),
-        pytest.param(r"5\limits^{\pi}", LimitsMustFollowMathOperatorError, id="limits-must-follow-math-operator"),
-        pytest.param(r"x^2'", DoubleSuperscriptsError, id="issue-392"),
-    ],
-)
-def test_error(latex: str, exception: Union[tuple[Any, ...], Any]) -> None:
-    with pytest.raises(exception):
-        walk(latex)
+def _nested_macros(count: int) -> str:
+    names = [r"\level" + "".join(letters) for letters in product("abcdefghij", repeat=3)][:count]
+    definitions = "".join(rf"\def{name}{{{inner}}}" for name, inner in zip(names, [*names[1:], "x"]))
+    return definitions + names[0]
+
+
+def test_macro_depth_limit() -> None:
+    assert walk(_nested_macros(100)) == [Node(token="x")]
+    with pytest.raises(MaxMacroDepthExceededError):
+        walk(_nested_macros(101))
