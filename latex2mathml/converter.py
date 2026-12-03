@@ -5,6 +5,7 @@ from typing import Iterable, Iterator, Optional
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 from latex2mathml import commands
+from latex2mathml.exceptions import InvalidUnicodeError
 from latex2mathml.symbols_parser import convert_symbol
 from latex2mathml.walker import MULTIPRIMES, Node, walk
 
@@ -63,6 +64,7 @@ CHARACTER_REFERENCE_PATTERN = re.compile(r"&amp;(#x[0-9A-Fa-f]+;)")
 # In text: a character LaTeX escapes (\# \$ \% \& \_ \{ \}), another backslash pair, or a brace that only groups.
 TEXT_PATTERN = re.compile(r"\\([#$%&_{}])|(\\.)|[{}]")
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
+UNICODE_PATTERN = re.compile(r"(?:0?x)?([0-9A-Fa-f]+)")  # a hexadecimal code point, with x or 0x before it or not
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
     commands.ARGMIN: "arg&#x02009;min",
@@ -267,8 +269,11 @@ class Converter:
                     code = ""
                 if code.isdecimal():
                     code = f"{int(code):X}"  # a decimal code point, as MathJax reads it; x263A is hexadecimal
+                match = UNICODE_PATTERN.fullmatch(code)
+                if match is None or not _is_xml_character(int(match.group(1), 16)):
+                    raise InvalidUnicodeError
                 element = SubElement(parent, "mi")
-                element.text = f"&#x{code.lstrip('x')};"
+                element.text = f"&#x{match.group(1)};"
             elif token == commands.RULE:
                 attrs = node.attributes or {}
                 SubElement(parent, "mspace", mathbackground="black", width=attrs["width"], height=attrs["height"])
@@ -663,6 +668,15 @@ class Converter:
         code_point = convert_symbol(command)
         mo = SubElement(parent, "mo", attributes if attributes is not None else {})
         mo.text = "&#x{};".format(code_point) if code_point else command
+
+
+def _is_xml_character(code_point: int) -> bool:
+    return (
+        code_point in (0x9, 0xA, 0xD)
+        or 0x20 <= code_point <= 0xD7FF
+        or 0xE000 <= code_point <= 0xFFFD
+        or 0x10000 <= code_point <= 0x10FFFF
+    )
 
 
 def convert(
