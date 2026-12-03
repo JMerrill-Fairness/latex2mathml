@@ -450,6 +450,9 @@ from latex2mathml.exceptions import (
         pytest.param(r"\begin{array}[t]{c} a \end{array}", id="issue-665-array-top"),
         pytest.param(r"\begin{array}[b]{cc} a & b \end{array}", id="issue-665-array-bottom"),
         pytest.param(r"\begin{array}[c]{c} a \end{array}", id="issue-665-array-center"),
+        pytest.param(r"\text{a $x$ b}^2", id="issue-661-text-with-a-superscript"),
+        pytest.param(r"\textbf{a $x$}_1", id="issue-661-textbf-with-a-subscript"),
+        pytest.param(r"\mbox{a $x$}^2", id="issue-661-mbox-with-a-superscript"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -614,7 +617,9 @@ def test_attribute_parses_back() -> None:
     ],
 )
 def test_math_in_text(command: str) -> None:
-    assert convert(command + "{a $x$ b}") == convert(command + "{a }{x}" + command + "{ b}")
+    pieces = "{" + command + "{a }{x}" + command + "{ b}}"
+    assert convert(command + "{a $x$ b}") == convert(pieces)
+    assert convert(command + "{a $x$ b}^2") == convert(pieces + "^2")
 
 
 @pytest.mark.parametrize(
@@ -632,7 +637,7 @@ def test_math_in_text(command: str) -> None:
     ],
 )
 def test_backslash_pair_before_math_in_text(command: str) -> None:
-    assert convert(command + r"{a\\$x$ b}") == convert(command + r"{a\\}{x}" + command + "{ b}")
+    assert convert(command + r"{a\\$x$ b}") == convert("{" + command + r"{a\\}{x}" + command + "{ b}}")
 
 
 @pytest.mark.parametrize(
