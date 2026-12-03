@@ -503,6 +503,13 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\def\A{\in b}x\not\A", id="issue-678-not-macro"),
         pytest.param(r"\big{(x} y", id="issue-674-braced-delimiter-and-more"),
         pytest.param(r"x^\big{(y} z", id="issue-674-braced-delimiter-as-argument"),
+        pytest.param(r"\boldsymbol{\mathrm{d}}", id="issue-686-boldsymbol-mathrm"),
+        pytest.param(r"\boldsymbol{\mathrm{dx}}", id="issue-686-boldsymbol-mathrm-letters"),
+        pytest.param(r"\bm{\mathrm{d}}", id="issue-686-bm-mathrm"),
+        pytest.param(r"\pmb{\mathrm{d}}x", id="issue-686-pmb-mathrm"),
+        pytest.param(r"\mathbf{\mathrm{d}x}", id="issue-686-mathbf-mathrm"),
+        pytest.param(r"\boldsymbol{\mathbb{RC}}", id="issue-686-boldsymbol-mathbb"),
+        pytest.param(r"\boldsymbol{\mathrm{\text{a}}}", id="issue-686-boldsymbol-mathrm-text"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
