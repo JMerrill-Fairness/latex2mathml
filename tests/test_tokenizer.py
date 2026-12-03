@@ -598,3 +598,19 @@ def test_unclosed_text_argument(latex: str) -> None:
     with pytest.raises(NoAvailableTokensError) as error:
         list(tokenize(latex))
     assert type(error.value) is NoAvailableTokensError
+
+
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"\text{50%}", id="text"),
+        pytest.param(r"\text{a % b}", id="text-after-a-space"),
+        pytest.param(r"\mbox{a\\%}", id="after-a-line-break"),
+        pytest.param("\\text{a %c\nb %d}", id="second-comment"),
+        pytest.param(r"\color{red%}x", id="color"),
+        pytest.param(r"\textcolor{red%x}{y}", id="textcolor"),
+    ],
+)
+def test_tokenize_comment_to_the_end_of_text(latex: str) -> None:
+    with pytest.raises(NoAvailableTokensError):
+        list(tokenize(latex))

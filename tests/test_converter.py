@@ -949,6 +949,8 @@ def test_skew_macro_accent_in_display() -> None:
         pytest.param("\\hbox{%c\nab}", r"\hbox{ab}", id="hbox"),
         pytest.param("\\textrm{a%\nb}", r"\textrm{ab}", id="bare-percent"),
         pytest.param("\\textbf{a %c\nb %d\nc}", r"\textbf{a b c}", id="two-comments"),
+        pytest.param("\\color{red%c\n}x", r"\color{red}x", id="color"),
+        pytest.param("\\textcolor{red%c\n}{x}", r"\textcolor{red}{x}", id="textcolor"),
     ],
 )
 def test_comment_in_text(latex: str, expected: str) -> None:
@@ -988,6 +990,8 @@ def test_comment_in_text(latex: str, expected: str) -> None:
         pytest.param(r"\def\A{\A} x^\A", RecursionError, id="issue-678-recursion-in-superscript"),
         pytest.param(r"\def\A{\A} \frac\A b", RecursionError, id="issue-678-recursion-in-frac"),
         pytest.param(r"\def\A{ab}\mathop\A\limits^2", LimitsMustFollowMathOperatorError, id="issue-678-mathop-limits"),
+        pytest.param(r"\text{50%}", NoAvailableTokensError, id="issue-683-comment-to-the-end"),
+        pytest.param(r"\text{a % b}", NoAvailableTokensError, id="issue-683-comment-after-text-to-the-end"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
