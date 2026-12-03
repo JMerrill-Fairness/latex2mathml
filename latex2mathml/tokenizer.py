@@ -30,6 +30,8 @@ PATTERN = re.compile(
     re.VERBOSE,
 )
 BRACE_PATTERN = re.compile(r"\\.|[{}]")
+# TeX drops a comment before it reads an argument, so a brace in a comment does not count.
+COMMENTED_BRACE_PATTERN = re.compile(r"\\.|%[^\n]*|[{}]")
 # A comment in a text argument runs to the end of its line, and the next line's leading spaces go with it.
 # An escaped character such as \% or \\ is matched first and kept.
 TEXT_COMMENT_PATTERN = re.compile(r"(\\.)|%[^\n]*(?:\n[ \t]*)?")
@@ -48,7 +50,7 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
     while (match := PATTERN.search(latex_string, position)) is not None:
         position = match.end()
         if match.group("text_cmd") is not None:
-            closing = _closing_brace(latex_string, position)
+            closing = _closing_brace(latex_string, position, match.group("text_cmd") not in VALUE_COMMANDS)
             argument = latex_string[position:closing]
             if skip_comments and match.group("text_cmd") not in VALUE_COMMANDS:
                 argument = TEXT_COMMENT_PATTERN.sub(lambda m: m.group(1) or "", argument)
@@ -87,17 +89,18 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
             yield captured
 
 
-def _closing_brace(latex_string: str, start: int) -> int:
+def _closing_brace(latex_string: str, start: int, comments: bool) -> int:
     r"""
     Finds the brace that closes the group opened just before start, counting the braces inside it, as LaTeX does.
-    An escaped brace (\{ or \}) does not count. Returns the length of the string if the group is never closed.
+    An escaped brace (\{ or \}) does not count, nor, when comments is true, a brace in a comment. Raises
+    NoAvailableTokensError if the group is never closed, as LaTeX stops at an argument the formula ends before.
     """
     depth = 1
-    for match in BRACE_PATTERN.finditer(latex_string, start):
+    for match in (COMMENTED_BRACE_PATTERN if comments else BRACE_PATTERN).finditer(latex_string, start):
         if match.group() == "{":
             depth += 1
         elif match.group() == "}":
             depth -= 1
             if depth == 0:
                 return match.start()
-    return len(latex_string)
+    raise NoAvailableTokensError

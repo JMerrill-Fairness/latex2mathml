@@ -10,6 +10,7 @@ from latex2mathml.exceptions import (
     DoubleSuperscriptsError,
     InvalidUnicodeError,
     MissingEndError,
+    NoAvailableTokensError,
 )
 
 
@@ -971,3 +972,46 @@ def test_convert_to_element_with_parent(snapshot: str) -> None:
     parent = Element("div")
     convert_to_element("1", parent=parent)
     assert tostring(parent, encoding="unicode") == snapshot
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        pytest.param("{a {", id="open-group"),
+        pytest.param(r"{a \}", id="escaped-closing-brace"),
+        pytest.param("{a", id="flat"),
+    ],
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\clap",
+        r"\class",
+        r"\color",
+        r"\emph",
+        r"\fbox",
+        r"\hbox",
+        r"\href",
+        r"\llap",
+        r"\mbox",
+        r"\rlap",
+        r"\style",
+        r"\tag",
+        r"\tag*",
+        r"\text",
+        r"\textbf",
+        r"\textcolor",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+        r"\underbar",
+    ],
+)
+def test_unclosed_text_argument_raises(command: str, argument: str) -> None:
+    with pytest.raises(NoAvailableTokensError) as error:
+        convert(command + argument)
+    assert type(error.value) is NoAvailableTokensError
