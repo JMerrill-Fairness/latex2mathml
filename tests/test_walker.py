@@ -1,3 +1,4 @@
+import itertools
 import string
 from itertools import product
 from typing import Any, Union
@@ -1878,11 +1879,9 @@ from latex2mathml.walker import MAX_MACRO_DEPTH, Node, walk
         pytest.param(
             r"\skew1ab",
             [
-                Node(
-                    token=r"\skew",
-                    children=(Node(token="{}", children=(Node(token="a"),)),),
-                    attributes={"width": "0.056em"},
-                ),
+                Node(token=r"\mkern", attributes={"width": "0.028em"}),
+                Node(token="a"),
+                Node(token=r"\mkern", attributes={"width": "-0.028em"}),
                 Node(token="b"),
             ],
             id="issue-684-skew-not-an-accent",
@@ -1890,11 +1889,9 @@ from latex2mathml.walker import MAX_MACRO_DEPTH, Node, walk
         pytest.param(
             r"\skew1{\hat x}y",
             [
-                Node(
-                    token=r"\skew",
-                    children=(Node(token="{}", children=(Node(token=r"\hat", children=(Node(token="x"),)),)),),
-                    attributes={"width": "0.056em"},
-                ),
+                Node(token=r"\mkern", attributes={"width": "0.028em"}),
+                Node(token=r"\hat", children=(Node(token="x"),)),
+                Node(token=r"\mkern", attributes={"width": "-0.028em"}),
                 Node(token="y"),
             ],
             id="issue-684-skew-accent-with-its-own-base",
@@ -1910,6 +1907,28 @@ from latex2mathml.walker import MAX_MACRO_DEPTH, Node, walk
                 )
             ],
             id="issue-681-atopwithdelims-macro",
+        ),
+        pytest.param(
+            r"\skew1\sqrt{ab}",
+            [
+                Node(
+                    token=r"\skew",
+                    children=(Node(token=r"\sqrt", children=(Node(token="a"), Node(token="b"))),),
+                    attributes={"width": "0.056em"},
+                ),
+            ],
+            id="issue-684-skew-sqrt",
+        ),
+        pytest.param(
+            r"\skew1\smash a",
+            [
+                Node(
+                    token=r"\skew",
+                    children=(Node(token=r"\smash", children=(Node(token="a"),)),),
+                    attributes={"width": "0.056em"},
+                ),
+            ],
+            id="issue-684-skew-smash",
         ),
     ],
 )
@@ -1974,6 +1993,17 @@ def test_fraction_delimiter_over_macro_depth_limit(latex: str) -> None:
         ),
         pytest.param(r"\skew{}\hat b", InvalidWidthError, id="invalid-width"),
         pytest.param(r"\skew{X}\hat b", InvalidWidthError, id="invalid-width-not-number"),
+        pytest.param(r"\skew1", NoAvailableTokensError, id="issue-684-skew-without-accent"),
+        pytest.param(r"\skew1\hat", NoAvailableTokensError, id="issue-684-skew-without-base"),
+        pytest.param(r"\skew1\color{red} a", NoAvailableTokensError, id="issue-684-skew-color"),
+        pytest.param(r"\skew1\textcolor{red}{x}", NoAvailableTokensError, id="issue-684-skew-textcolor"),
+        pytest.param(r"\skew1\textbf a", NoAvailableTokensError, id="issue-684-skew-textbf"),
+        pytest.param(r"\skew1\text{ab}c", NoAvailableTokensError, id="issue-684-skew-text"),
+        pytest.param(r"\skew1\left( a", NoAvailableTokensError, id="issue-684-skew-left"),
+        pytest.param(r"\skew1\big a", NoAvailableTokensError, id="issue-684-skew-big"),
+        pytest.param(
+            r"\newcommand{\h}[1]{\hat{#1}}\skew1\h", NoAvailableTokensError, id="issue-684-skew-macro-without-base"
+        ),
         pytest.param(r"\limits^{\pi}", LimitsMustFollowMathOperatorError, id="limits-must-follow-math-operator-blank"),
         pytest.param(r"5\limits^{\pi}", LimitsMustFollowMathOperatorError, id="limits-must-follow-math-operator"),
         pytest.param(r"x^2'", DoubleSuperscriptsError, id="issue-392"),
@@ -2118,3 +2148,24 @@ def test_macro_expansions_in_an_environment_count_toward_the_limit(inside: int, 
             walk(latex)
     else:
         assert walk(latex) == [Node(token="{}", children=(Node(token="x"),) * inside)] + [Node(token="x")] * 500
+
+
+def _skew_through_macros(count: int) -> str:
+    r"""\skew1 with its accent given through a chain of count macros, the last of which expands to \hat."""
+    names = [rf"\macro{first}{second}" for first, second in itertools.product(string.ascii_lowercase, repeat=2)][:count]
+    definitions = "".join(rf"\def{name}{{{body}}}" for name, body in zip(names, [*names[1:], r"\hat"]))
+    return rf"{definitions}\skew1{names[0]} a"
+
+
+def test_skew_accent_through_macros_to_the_depth_limit() -> None:
+    assert walk(_skew_through_macros(MAX_MACRO_DEPTH)) == walk(r"\skew1\hat a")
+
+
+def test_skew_accent_through_macros_past_the_depth_limit() -> None:
+    with pytest.raises(RecursionError, match=rf"^Maximum macro expansion depth \({MAX_MACRO_DEPTH}\) exceeded$"):
+        walk(_skew_through_macros(MAX_MACRO_DEPTH + 1))
+
+
+def test_skew_accent_macro_expanding_to_itself() -> None:
+    with pytest.raises(RecursionError, match=rf"^Maximum macro expansion depth \({MAX_MACRO_DEPTH}\) exceeded$"):
+        walk(r"\def\h{\h}\skew1\h a")
