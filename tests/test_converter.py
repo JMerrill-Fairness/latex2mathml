@@ -1,3 +1,4 @@
+import string
 from xml.etree.ElementTree import fromstring
 
 import pytest
@@ -465,10 +466,28 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(
             r"\begin{align} \textstyle a \nonumber &= b \\ c &= d \end{align}", id="issue-676-style-and-nonumber"
         ),
+        pytest.param(r"\mathrm{d}x", id="issue-686-mathrm-letter"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize("letter", list(string.ascii_letters))
+def test_mathrm_braced_letter(letter: str) -> None:
+    assert convert(rf"\mathrm{{{letter}}}") == convert(rf"\mathrm {letter}")
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\mathrm{e}^{x}", r"\mathrm e^{x}", id="superscript"),
+        pytest.param(r"\frac{\mathrm{d}y}{\mathrm{d}x}", r"\frac{\mathrm d y}{\mathrm d x}", id="derivative"),
+        pytest.param(r"\mathbf{\mathrm{d}x}", r"\mathbf{\mathrm d x}", id="inside-mathbf"),
+    ],
+)
+def test_mathrm_braced_letter_in_formula(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
 
 
 @pytest.mark.parametrize(
