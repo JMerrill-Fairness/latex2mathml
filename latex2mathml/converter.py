@@ -105,6 +105,24 @@ TEXT_COMMANDS = frozenset(
 )
 
 
+# Commands whose argument LaTeX typesets as text, in which $...$ is math.
+TEXT_WITH_MATH_COMMANDS = frozenset(
+    (
+        commands.HBOX,
+        commands.MBOX,
+        commands.TEXT,
+        commands.TEXTBF,
+        commands.TEXTIT,
+        commands.TEXTMD,
+        commands.TEXTNORMAL,
+        commands.TEXTRM,
+        commands.TEXTSF,
+        commands.TEXTTT,
+        commands.TEXTUP,
+    )
+)
+
+
 class Mode(enum.Enum):
     TEXT = enum.auto()
     MATH = enum.auto()
@@ -331,7 +349,7 @@ class Converter:
         elif node.text is not None:
             if command == commands.MIDDLE:
                 element.text = "&#x{};".format(convert_symbol(node.text))
-            elif command == commands.HBOX:
+            elif command in TEXT_WITH_MATH_COMMANDS:
                 mtext: Optional[Element] = element
                 for text, mode in self._separate_by_mode(node.text):
                     if mode == Mode.TEXT:

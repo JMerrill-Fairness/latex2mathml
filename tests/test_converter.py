@@ -412,6 +412,17 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
         pytest.param(r"\verb|a{b}|", id="issue-660-verb"),
         pytest.param(r"\hbox{\\{a}}", id="issue-660-hbox-backslash-pair"),
         pytest.param("\\hbox{a\\\nb}", id="issue-660-hbox-backslash-before-line-break"),
+        pytest.param(r"\text{a $x$ b}", id="issue-661-text"),
+        pytest.param(r"\mbox{a $x$ b}", id="issue-661-mbox"),
+        pytest.param(r"\textbf{a $x$ b}", id="issue-661-textbf"),
+        pytest.param(r"\text{a $x$ and $y$}", id="issue-661-text-two-formulas"),
+        pytest.param(r"\text{costs \$5}", id="issue-661-escaped-dollar"),
+        pytest.param(r"\verb|a $x$|", id="issue-661-verb"),
+        pytest.param(r"\text{a\\b}", id="issue-661-backslash-pair"),
+        pytest.param(r"\hbox{a\\b}", id="issue-661-hbox-backslash-pair"),
+        pytest.param(r"\text{a\\$x$}", id="issue-661-backslash-pair-before-math"),
+        pytest.param(r"\hbox{a\\}", id="issue-661-backslash-pair-at-end"),
+        pytest.param("\\text{a\\\nb}", id="issue-661-backslash-before-line-break"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -465,6 +476,42 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
 )
 def test_braces_in_text_only_group(command: str, grouped: str, plain: str) -> None:
     assert convert(command + grouped) == convert(command + plain)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_math_in_text(command: str) -> None:
+    assert convert(command + "{a $x$ b}") == convert(command + "{a }{x}" + command + "{ b}")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_backslash_pair_before_math_in_text(command: str) -> None:
+    assert convert(command + r"{a\\$x$ b}") == convert(command + r"{a\\}{x}" + command + "{ b}")
 
 
 @pytest.mark.parametrize(
