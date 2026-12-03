@@ -127,11 +127,17 @@ def _walk(
             node = Node(token=token, children=children, delimiter=delimiter)
         elif token in commands.BIG or token in commands.BIG_OPEN_CLOSE:
             delimiter = _next_token(tokens)
-            rest: list[str] = []
-            if delimiter == commands.OPENING_BRACE:
-                # pdflatex takes a group's first token as the delimiter, "." for an empty group, and sets the rest of
-                # the group after it in the same box.
-                delimiter, *rest = _read_until_close_brace(tokens) or ["."]
+            # pdflatex gives the argument, a token or a group, to \left: a macro at its start is expanded, its own
+            # arguments taken from the rest of the argument, the first token is the delimiter, "." if there is none,
+            # and the rest is set after it in the same box.
+            argument = _read_until_close_brace(tokens) if delimiter == commands.OPENING_BRACE else [delimiter]
+            reading = _Tokens(argument, tokens.depth, parent=tokens)
+            delimiter = next(reading, ".")
+            while delimiter in _macros:
+                depth = reading.expand()
+                reading.push(_expand_macro(delimiter, reading, _macros), depth)
+                delimiter = next(reading, ".")
+            rest = list(reading)
             node = Node(token=token, text=delimiter)
             if rest:
                 rest_nodes = _walk(_Tokens(rest, tokens.depth, parent=tokens), macros=_macros)
