@@ -1,4 +1,5 @@
 import string
+from typing import Optional
 from xml.etree.ElementTree import fromstring
 
 import pytest
@@ -476,6 +477,9 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathrm{\mathnormal{d}x}", id="issue-687-mathnormal-in-mathrm"),
         pytest.param(r"\unicode{9786}", id="issue-680-decimal"),
         pytest.param(r"\unicode{0x263A}", id="issue-679-0x-prefix"),
+        pytest.param(r"\bigl\{ x \bigr\}", id="issue-674-braces"),
+        pytest.param(r"\Bigl\langle x \Bigr\rangle", id="issue-674-angle-brackets"),
+        pytest.param(r"\big. x", id="issue-674-empty-delimiter"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -693,6 +697,27 @@ def test_unicode_well_formed(code: str, reference: str) -> None:
         f'<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>{reference}</mi></mrow></math>'
     )
     fromstring(mathml)
+
+
+@pytest.mark.parametrize(
+    ("latex", "text"),
+    [
+        pytest.param(r"\big\|", "&#x02016;", id="double-bar"),
+        pytest.param(r"\bigl\lfloor", "&#x0230A;", id="lfloor"),
+        pytest.param(r"\Biggr\rfloor", "&#x0230B;", id="rfloor"),
+        pytest.param(r"\bigm\vert", "&#x0007C;", id="vert"),
+        pytest.param(r"\Bigg\backslash", "&#x0005C;", id="backslash"),
+        pytest.param(r"\Big\uparrow", "&#x02191;", id="uparrow"),
+        pytest.param(r"\bigg\foo", r"\foo", id="unknown-command"),
+        pytest.param(r"\big(", "(", id="character"),
+        pytest.param(r"\big[", "[", id="character-without-symbol"),
+        pytest.param(r"\Bigr.", None, id="period"),
+    ],
+)
+def test_big_delimiter(latex: str, text: Optional[str]) -> None:
+    mo = convert_to_element(latex).find("mrow/mo")
+    assert mo is not None
+    assert mo.text == text
 
 
 @pytest.mark.parametrize(
