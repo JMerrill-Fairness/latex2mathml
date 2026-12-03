@@ -3,7 +3,6 @@ import enum
 import re
 from typing import Iterable, Iterator, Optional
 from xml.etree.ElementTree import Element, SubElement, tostring
-from xml.sax.saxutils import unescape
 
 from latex2mathml import commands
 from latex2mathml.symbols_parser import convert_symbol
@@ -60,7 +59,9 @@ OPERATORS = frozenset(
     )
 )
 MATH_MODE_PATTERN = re.compile(r"\\.|\$|[^\\$]+", re.DOTALL)
-GROUPING_BRACE_PATTERN = re.compile(r"(\\.)|[{}]")
+CHARACTER_REFERENCE_PATTERN = re.compile(r"&amp;(#x[0-9A-Fa-f]+;)")
+# In text: a character LaTeX escapes (\# \$ \% \& \_ \{ \}), another backslash pair, or a brace that only groups.
+TEXT_PATTERN = re.compile(r"\\([#$%&_{}])|(\\.)|[{}]")
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
@@ -152,7 +153,9 @@ class Converter:
 
     @staticmethod
     def _convert(tree: Element) -> str:
-        return unescape(tostring(tree, encoding="unicode"))
+        # The tree holds the character references the converter writes (&#x...;) as text, which tostring escapes.
+        # Only those are turned back into references: the &, < and > of the formula's own text stay escaped.
+        return CHARACTER_REFERENCE_PATTERN.sub(r"&\1", tostring(tree, encoding="unicode"))
 
     def _convert_matrix(
         self, nodes: Iterator[Node], parent: Element, command: str, alignment: Optional[str] = None
@@ -631,8 +634,9 @@ class Converter:
 
     @staticmethod
     def _text(text: str) -> str:
-        # Drops the braces that only group, keeping escaped ones (\{ and \}) as they are.
-        return GROUPING_BRACE_PATTERN.sub(r"\1", text)
+        # Writes the characters LaTeX escapes in text (\# \$ \% \& \_ \{ \}) without their backslash, keeps other
+        # backslash pairs as they are, and drops the braces that only group.
+        return TEXT_PATTERN.sub(r"\1\2", text)
 
     @staticmethod
     def _separate_by_mode(text: str) -> Iterator[tuple[str, Mode]]:
