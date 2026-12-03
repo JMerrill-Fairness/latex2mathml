@@ -418,10 +418,10 @@ def _walk(
             delimiter = None
 
             if token == commands.ABOVEWITHDELIMS:
-                delimiter = _next_token(tokens) + _next_token(tokens)
+                delimiter = _delimiter(tokens, _macros) + _delimiter(tokens, _macros)
             elif token == commands.ATOPWITHDELIMS:
                 attributes = {"linethickness": "0"}
-                delimiter = _next_token(tokens) + _next_token(tokens)
+                delimiter = _delimiter(tokens, _macros) + _delimiter(tokens, _macros)
             elif token == commands.BRACE:
                 delimiter = "{}"
             elif token == commands.BRACK:
@@ -505,7 +505,7 @@ def _walk(
                 node = Node(token=token, children=children, alignment="")
         elif token == commands.GENFRAC:
             # An empty argument means no delimiter, the default rule thickness or the current style.
-            delimiter = _genfrac_delimiter(tokens) + _genfrac_delimiter(tokens)
+            delimiter = _genfrac_delimiter(tokens, _macros) + _genfrac_delimiter(tokens, _macros)
             dimension_node, style_node = _arguments(tokens, 2, terminator, _macros)
             attributes = None if _is_empty_group(dimension_node) else {"linethickness": _unwrap_token(dimension_node)}
             style = None if _is_empty_group(style_node) else _get_style(style_node)
@@ -679,8 +679,8 @@ def _unwrap_token(node: Node) -> str:
     return dimension
 
 
-def _genfrac_delimiter(tokens: Iterator[str]) -> str:
-    delimiter = _next_token(tokens)
+def _genfrac_delimiter(tokens: _Tokens, macros: dict[str, tuple[list[str], int]]) -> str:
+    delimiter = _delimiter(tokens, macros)
     if delimiter == commands.OPENING_BRACE:
         delimiter = "".join(_read_until_close_brace(tokens)) or "."
     return delimiter
@@ -890,3 +890,14 @@ def _expand_macro(token: str, tokens: Iterator[str], macros: dict[str, tuple[lis
     for _ in range(nargs):
         args.append(_consume_brace_arg(tokens))
     return _substitute_params(body, args)
+
+
+def _delimiter(tokens: _Tokens, macros: dict[str, tuple[list[str], int]]) -> str:
+    """A fraction's delimiter, read as TeX reads one: a macro is expanded in place, under the stream's limits on
+    depth and expansions, and the first token of its expansion is the delimiter; the rest is read after it."""
+    token = _next_token(tokens)
+    while token in macros:
+        depth = tokens.expand()
+        tokens.push(_expand_macro(token, tokens, macros), depth)
+        token = _next_token(tokens)
+    return token
