@@ -67,6 +67,7 @@ NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 UNICODE_PATTERN = re.compile(r"(?:0?x)?([0-9A-Fa-f]+)")  # a hexadecimal code point, with x or 0x before it or not
 # Splits a fraction's two delimiters, each a character or a command such as \langle, \| or \{.
 DELIMITER_PATTERN = re.compile(r"\\[a-zA-Z]+|\\.|.")
+UNICODE_DECIMAL_PATTERN = re.compile(r"0*([0-9]{1,7})")  # ASCII digits, at most seven after zeros: U+10FFFF is 1114111
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
     commands.ARGMIN: "arg&#x02009;min",
@@ -269,8 +270,9 @@ class Converter:
                     code = arg.token
                 else:
                     code = ""
-                if code.isdecimal():
-                    code = f"{int(code):X}"  # a decimal code point, as MathJax reads it; x263A is hexadecimal
+                decimal = UNICODE_DECIMAL_PATTERN.fullmatch(code)
+                if decimal is not None:
+                    code = f"{int(decimal.group(1)):X}"  # decimal, as MathJax reads it; x263A is hexadecimal
                 match = UNICODE_PATTERN.fullmatch(code)
                 if match is None or not _is_xml_character(int(match.group(1), 16)):
                     raise InvalidUnicodeError
