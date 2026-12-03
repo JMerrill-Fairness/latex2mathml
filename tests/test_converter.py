@@ -488,6 +488,10 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\frac a\not= b", id="issue-682-not-denominator"),
         pytest.param(r"\sqrt\not=x", id="issue-682-not-radicand"),
         pytest.param(r"x^{\not}= y", id="issue-682-not-braced-superscript"),
+        pytest.param(r"\skew{1}{\hat}{a}", id="issue-684-braced-arguments"),
+        pytest.param(r"\skew1a.", id="issue-684-not-an-accent"),
+        pytest.param(r"\skew1{}a", id="issue-684-empty-accent"),
+        pytest.param(r"\skew1a{}", id="issue-684-empty-base"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -745,6 +749,22 @@ def test_big_delimiter(latex: str, text: Optional[str]) -> None:
 )
 def test_fraction_delimiters(latex: str, texts: list[str]) -> None:
     assert [mo.text for mo in convert_to_element(latex).iter("mo") if "minsize" in mo.attrib] == texts
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\skew{1}{\hat}{a}", r"\skew1\hat a", id="braced-arguments"),
+        pytest.param(r"\skew1\hat{a}", r"\skew1\hat a", id="braced-base"),
+        pytest.param(r"\skew1\hat{ab}", r"\skew{1}{\hat}{ab}", id="braced-base-two-letters"),
+        pytest.param(r"\skew1ab", r"\skew1{a}b", id="letter"),
+        pytest.param(r"\skew1{ab}{c}x", r"\skew1{ab}c x", id="two-letters"),
+        pytest.param(r"\skew3\mathbf a", r"\skew3{\mathbf}a", id="font-command"),
+        pytest.param(r"x^\skew1ab c", r"x^{\skew1ab} c", id="not-an-accent-as-argument"),
+    ],
+)
+def test_skew_arguments(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
 
 
 @pytest.mark.parametrize(
