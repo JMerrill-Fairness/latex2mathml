@@ -469,6 +469,7 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathrm{d}x", id="issue-686-mathrm-letter"),
         pytest.param(r"\mathnormal{d}", id="issue-687-mathnormal"),
         pytest.param(r"\mathrm{\mathnormal{d}x}", id="issue-687-mathnormal-in-mathrm"),
+        pytest.param(r"\unicode{9786}", id="issue-680-decimal"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -647,6 +648,22 @@ def test_array_position(position: str) -> None:
     ],
 )
 def test_mathnormal(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\unicode{65}", r"\unicode{x41}", id="decimal"),
+        pytest.param(r"\unicode{0065}", r"\unicode{x41}", id="decimal-leading-zeros"),
+        pytest.param(r"\unicode{120}", r"\unicode{x78}", id="decimal-three-digits"),
+        pytest.param(r"\unicode{263A}", r"\unicode{x263A}", id="digits-and-letters"),
+        pytest.param(r"\unicode{x65}", r"\unicode{101}", id="hexadecimal-after-x"),
+        pytest.param("\\unicode{\u0666\u0665}", r"\unicode{65}", id="other-decimal-digits"),
+        pytest.param(r"\unicode{²}", r"\unicode{x²}", id="superscript-two-is-not-decimal"),
+    ],
+)
+def test_unicode_code_point(latex: str, expected: str) -> None:
     assert convert(latex) == convert(expected)
 
 
