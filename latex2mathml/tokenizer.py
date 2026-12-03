@@ -35,8 +35,9 @@ COMMENTED_BRACE_PATTERN = re.compile(r"\\.|%[^\n]*|[{}]")
 # A comment in a text argument runs to the end of its line, and the next line's leading spaces go with it.
 # An escaped character such as \% or \\ is matched first and kept.
 TEXT_COMMENT_PATTERN = re.compile(r"(\\.)|%[^\n]*(?:\n[ \t]*)?")
-# Commands of the text_cmd pattern whose argument is a value, such as a URL or CSS, where % is a character.
-VALUE_COMMANDS = (commands.CLASS, commands.COLOR, commands.HREF, commands.STYLE, commands.TEXTCOLOR)
+# Commands of the text_cmd pattern whose argument is a URL or CSS, where % is a character: hyperref reads
+# \href's URL so, and MathJax reads \class and \style raw. In \color and \textcolor, % is a comment.
+VALUE_COMMANDS = (commands.CLASS, commands.HREF, commands.STYLE)
 
 
 def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
