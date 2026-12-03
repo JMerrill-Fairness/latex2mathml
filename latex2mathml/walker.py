@@ -125,6 +125,17 @@ def _walk(
             if len(children) == 0 or children[-1].token != commands.RIGHT:
                 raise ExtraLeftOrMissingRightError
             node = Node(token=token, children=children, delimiter=delimiter)
+        elif token in commands.BIG or token in commands.BIG_OPEN_CLOSE:
+            delimiter = _next_token(tokens)
+            rest: list[str] = []
+            if delimiter == commands.OPENING_BRACE:
+                # pdflatex takes a group's first token as the delimiter, "." for an empty group, and sets the rest of
+                # the group after it in the same box.
+                delimiter, *rest = _read_until_close_brace(tokens) or ["."]
+            node = Node(token=token, text=delimiter)
+            if rest:
+                rest_nodes = _walk(_Tokens(rest, tokens.depth, parent=tokens), macros=_macros)
+                node = Node(token=commands.BRACES, children=(node, *rest_nodes))
         elif token == commands.OPENING_BRACE:
             children = tuple(_walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros))
             if len(children) and children[-1].token == commands.CLOSING_BRACE:
@@ -367,8 +378,6 @@ def _walk(
             next_node = _arguments(tokens, 1, terminator, _macros)[0]
             node = next_node._replace(attributes=attributes)
         elif token in (
-            *commands.BIG.keys(),
-            *commands.BIG_OPEN_CLOSE.keys(),
             commands.CLAP,
             commands.EMPH,
             commands.FBOX,
