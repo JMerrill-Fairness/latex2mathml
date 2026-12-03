@@ -435,6 +435,11 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
         pytest.param(r"\tag{a \& b}", id="issue-662-tag"),
         pytest.param(r"\verb|\&|", id="issue-662-verb-escape"),
         pytest.param(r"\unicode{x263a}", id="issue-662-lowercase-reference"),
+        pytest.param(r"\genfrac{(}{)}{0pt}{1}{a}{b}", id="issue-664-braced-delimiters"),
+        pytest.param(r"\genfrac{}{}{0pt}{1}{a}{b}", id="issue-664-empty-delimiters"),
+        pytest.param(r"\genfrac{}){0pt}{1}{a}{b}", id="issue-664-empty-left-delimiter"),
+        pytest.param(r"\genfrac(){}{1}{a}{b}", id="issue-664-empty-thickness"),
+        pytest.param(r"\genfrac(){0pt}{}{a}{b}", id="issue-664-empty-style"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -570,6 +575,20 @@ def test_math_in_text(command: str) -> None:
 )
 def test_backslash_pair_before_math_in_text(command: str) -> None:
     assert convert(command + r"{a\\$x$ b}") == convert(command + r"{a\\}{x}" + command + "{ b}")
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\genfrac{(}{)}{0pt}{1}{a}{b}", r"\genfrac(){0pt}{1}{a}{b}", id="braced-delimiters"),
+        pytest.param(r"\genfrac{\{}{\}}{1pt}{2}{a}{b}", r"\genfrac\{\}{1pt}{2}{a}{b}", id="braced-escaped-braces"),
+        pytest.param(r"\genfrac{}{}{}0{a}{b}", r"\dfrac{a}{b}", id="dfrac"),
+        pytest.param(r"\genfrac{}{}{}1{a}{b}", r"\tfrac{a}{b}", id="tfrac"),
+        pytest.param(r"\genfrac{}{}{}{}{a}{b}", r"\frac{a}{b}", id="frac"),
+    ],
+)
+def test_genfrac_arguments(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
 
 
 @pytest.mark.parametrize(

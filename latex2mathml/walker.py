@@ -464,15 +464,15 @@ def _walk(
             else:
                 node = Node(token=token, children=children, alignment="")
         elif token == commands.GENFRAC:
-            delimiter = _next_token(tokens).lstrip("\\") + _next_token(tokens).lstrip("\\")
+            # An empty argument means no delimiter, the default rule thickness or the current style.
+            delimiter = _genfrac_delimiter(tokens) + _genfrac_delimiter(tokens)
             dimension_node, style_node = _arguments(tokens, 2, terminator, _macros)
-            dimension = _unwrap_token(dimension_node)
-            style = _get_style(style_node)
-            attributes = {"linethickness": dimension}
+            attributes = None if _is_empty_group(dimension_node) else {"linethickness": _unwrap_token(dimension_node)}
+            style = None if _is_empty_group(style_node) else _get_style(style_node)
             children = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
-            group.extend(
-                [Node(token=style), Node(token=token, children=children, delimiter=delimiter, attributes=attributes)]
-            )
+            if style is not None:
+                group.append(Node(token=style))
+            group.append(Node(token=token, children=children, delimiter=delimiter, attributes=attributes))
             break
         elif token == commands.SIDESET:
             left, right, operator = _arguments(tokens, 3, terminator, _macros)
@@ -600,6 +600,17 @@ def _unwrap_token(node: Node) -> str:
             raise InvalidWidthError
         dimension = node.children[0].token
     return dimension
+
+
+def _genfrac_delimiter(tokens: Iterator[str]) -> str:
+    delimiter = _next_token(tokens)
+    if delimiter == commands.OPENING_BRACE:
+        delimiter = "".join(_read_until_close_brace(tokens)) or "."
+    return delimiter.lstrip("\\")
+
+
+def _is_empty_group(node: Node) -> bool:
+    return node.token == commands.BRACES and not node.children
 
 
 def _get_style(node: Node) -> str:

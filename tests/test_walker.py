@@ -1752,6 +1752,36 @@ from latex2mathml.walker import Node, walk
             [Node(token=r"\sqrt", children=(Node(token="a"),)), Node(token="b")],
             id="issue-678-macro-as-radicand",
         ),
+        pytest.param(
+            r"\genfrac{(}{)}{0pt}{1}{a}{b}",
+            [
+                Node(token=r"\textstyle"),
+                Node(
+                    token=r"\genfrac",
+                    children=(
+                        Node(token="{}", children=(Node(token="a"),)),
+                        Node(token="{}", children=(Node(token="b"),)),
+                    ),
+                    delimiter="()",
+                    attributes={"linethickness": "0pt"},
+                ),
+            ],
+            id="issue-664-genfrac-braced-delimiters",
+        ),
+        pytest.param(
+            r"\genfrac{}{}{}{}{a}{b}",
+            [
+                Node(
+                    token=r"\genfrac",
+                    children=(
+                        Node(token="{}", children=(Node(token="a"),)),
+                        Node(token="{}", children=(Node(token="b"),)),
+                    ),
+                    delimiter="..",
+                ),
+            ],
+            id="issue-664-genfrac-empty-arguments",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
@@ -1807,7 +1837,6 @@ def test_walk(latex: str, expected: list) -> None:
         pytest.param(r"\genfrac", NoAvailableTokensError, id="issue-663-genfrac-without-delimiters"),
         pytest.param(r"\genfrac(", NoAvailableTokensError, id="issue-663-genfrac-without-second-delimiter"),
         pytest.param(r"\genfrac(){0pt}", NoAvailableTokensError, id="issue-663-genfrac-without-style"),
-        pytest.param(r"\genfrac(){0pt}{}ab", InvalidStyleForGenfracError, id="issue-663-genfrac-empty-style"),
         pytest.param(r"\verb", NoAvailableTokensError, id="issue-663-verb-without-delimiter"),
         pytest.param(r"\verb|a", NoAvailableTokensError, id="issue-663-verb-without-closing-delimiter"),
         pytest.param(r"\newcommand", NoAvailableTokensError, id="issue-663-newcommand-without-name"),
