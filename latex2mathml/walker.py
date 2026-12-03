@@ -94,7 +94,12 @@ def _walk(
     block: bool = False,
     macros: Optional[dict[str, tuple[list[str], int]]] = None,
     stops: tuple[str, ...] = (),
+    expand: bool = False,
 ) -> list[Node]:
+    """
+    expand: read a macro in an argument as TeX's ^, _ and \\sqrt do, which expand it and take the first token of its
+    expansion (x^\\A with \\A as ab is x^ab). Otherwise the macro is the whole argument, as for \\frac and \\mathbf.
+    """
     _macros = {} if macros is None else macros
     group: list[Node] = []
     token: str
@@ -151,7 +156,7 @@ def _walk(
                 modifier = commands.LIMITS
 
             if token == commands.SUBSCRIPT and previous.token == commands.SUPERSCRIPT and previous.children is not None:
-                children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+                children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=True))
                 node = Node(
                     token=commands.SUBSUP,
                     children=(previous.children[0], *children, previous.children[1]),
@@ -160,7 +165,7 @@ def _walk(
             elif (
                 token == commands.SUPERSCRIPT and previous.token == commands.SUBSCRIPT and previous.children is not None
             ):
-                children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+                children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=True))
                 node = Node(token=commands.SUBSUP, children=(*previous.children, *children), modifier=previous.modifier)
             elif (
                 token == commands.SUPERSCRIPT
@@ -168,7 +173,7 @@ def _walk(
                 and previous.children is not None
                 and previous.children[1].token == commands.PRIME
             ):
-                children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+                children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=True))
 
                 node = Node(
                     token=commands.SUPERSCRIPT,
@@ -183,7 +188,7 @@ def _walk(
                 if following is None:
                     raise MissingSuperScriptOrSubscriptError
                 tokens.unread(following)
-                children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+                children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=True))
                 if previous.token in (commands.OVERBRACE, commands.UNDERBRACE):
                     modifier = previous.token
                 node = Node(token=token, children=(previous, *children), modifier=modifier)
@@ -226,7 +231,9 @@ def _walk(
                 children = children[::-1]
             node = Node(token=token, children=children)
         elif _takes_one_argument(token):
-            children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+            # pdflatex reads the argument of these two as ^ reads its script, and of the others as \frac does.
+            expand_argument = token in (commands.WIDEHAT, commands.WIDETILDE)
+            children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=expand_argument))
             node = Node(token=token, children=children)
         elif token == commands.NOT and not limit:
             # Read as an argument, \not is one math character and negates nothing (the else branch below).
@@ -434,10 +441,10 @@ def _walk(
             break
         elif token == commands.SQRT:
             root_nodes = None
-            next_node = _arguments(tokens, 1, None, _macros)[0]
+            next_node = _arguments(tokens, 1, None, _macros, expand=True)[0]
             if next_node.token == commands.OPENING_BRACKET:
                 root_nodes = tuple(_walk(tokens, terminator=commands.CLOSING_BRACKET, macros=_macros))[:-1]
-                next_node = _arguments(tokens, 1, None, _macros)[0]
+                next_node = _arguments(tokens, 1, None, _macros, expand=True)[0]
                 if len(root_nodes) > 1:
                     root_nodes = (Node(token=commands.BRACES, children=root_nodes),)
 
@@ -547,8 +554,15 @@ def _walk(
             continue
         elif token in _macros:
             depth = tokens.expand()
-            tokens.push(_expand_macro(token, tokens, _macros), depth)
-            continue
+            expanded = _expand_macro(token, tokens, _macros)
+            if limit and not expand and expanded:
+                # The macro is the whole argument, as \frac and \mathbf read it.
+                children = tuple(_walk(_Tokens(expanded, depth, parent=tokens), block=block, macros=_macros))
+                node = children[0] if len(children) == 1 else Node(token=commands.BRACES, children=children)
+            else:
+                # Read in its place: an argument read with expand takes what it needs and leaves the rest after it.
+                tokens.push(expanded, depth)
+                continue
         else:
             node = Node(token=token)
 
@@ -582,9 +596,13 @@ def _next_token(tokens: Iterator[str]) -> str:
 
 
 def _arguments(
-    tokens: _Tokens, count: int, terminator: Optional[str], macros: dict[str, tuple[list[str], int]]
+    tokens: _Tokens,
+    count: int,
+    terminator: Optional[str],
+    macros: dict[str, tuple[list[str], int]],
+    expand: bool = False,
 ) -> tuple[Node, ...]:
-    arguments = tuple(_walk(tokens, terminator=terminator, limit=count, macros=macros))
+    arguments = tuple(_walk(tokens, terminator=terminator, limit=count, macros=macros, expand=expand))
     if len(arguments) < count:
         raise NoAvailableTokensError
     return arguments
