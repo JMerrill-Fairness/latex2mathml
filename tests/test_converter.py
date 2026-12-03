@@ -480,6 +480,9 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\bigl\{ x \bigr\}", id="issue-674-braces"),
         pytest.param(r"\Bigl\langle x \Bigr\rangle", id="issue-674-angle-brackets"),
         pytest.param(r"\big. x", id="issue-674-empty-delimiter"),
+        pytest.param(r"\genfrac(){0pt}{1}{a}{b}+c", id="issue-677-rest"),
+        pytest.param(r"{\genfrac(){0pt}{1}{a}{b}}+c", id="issue-677-in-braces"),
+        pytest.param(r"\genfrac(){0pt}{0}{a}{b}\sum_i x", id="issue-677-style-stays"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:

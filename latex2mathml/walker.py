@@ -471,10 +471,7 @@ def _walk(
             attributes = None if _is_empty_group(dimension_node) else {"linethickness": _unwrap_token(dimension_node)}
             style = None if _is_empty_group(style_node) else _get_style(style_node)
             children = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
-            if style is not None:
-                group.append(Node(token=style))
-            group.append(Node(token=token, children=children, delimiter=delimiter, attributes=attributes))
-            break
+            node = Node(token=token, children=children, delimiter=delimiter, attributes=attributes, modifier=style)
         elif token == commands.SIDESET:
             left, right, operator = _arguments(tokens, 3, terminator, _macros)
             left_token, left_children = _make_subsup(left)

@@ -1728,6 +1728,24 @@ from latex2mathml.walker import Node, walk
             ],
             id="issue-392-superscript",
         ),
+        pytest.param(
+            r"\genfrac(){0pt}{1}{a}{b}+c",
+            [
+                Node(
+                    token=r"\genfrac",
+                    children=(
+                        Node(token="{}", children=(Node(token="a"),)),
+                        Node(token="{}", children=(Node(token="b"),)),
+                    ),
+                    delimiter="()",
+                    attributes={"linethickness": "0pt"},
+                    modifier=r"\textstyle",
+                ),
+                Node(token="+"),
+                Node(token="c"),
+            ],
+            id="issue-677-genfrac-and-rest",
+        ),
         pytest.param(r"\begin", [Node(token=r"\begin")], id="issue-663-begin-without-name"),
         pytest.param(r"\beginx", [Node(token=r"\beginx")], id="issue-663-command-named-begin-something"),
         pytest.param(r"\verbab", [Node(token=r"\verbab")], id="issue-663-command-named-verb-something"),
@@ -1755,7 +1773,6 @@ from latex2mathml.walker import Node, walk
         pytest.param(
             r"\genfrac{(}{)}{0pt}{1}{a}{b}",
             [
-                Node(token=r"\textstyle"),
                 Node(
                     token=r"\genfrac",
                     children=(
@@ -1764,6 +1781,7 @@ from latex2mathml.walker import Node, walk
                     ),
                     delimiter="()",
                     attributes={"linethickness": "0pt"},
+                    modifier=r"\textstyle",
                 ),
             ],
             id="issue-664-genfrac-braced-delimiters",
