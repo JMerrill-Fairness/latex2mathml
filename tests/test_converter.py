@@ -467,6 +467,8 @@ def test_converter(snapshot: str, latex: str) -> None:
             r"\begin{align} \textstyle a \nonumber &= b \\ c &= d \end{align}", id="issue-676-style-and-nonumber"
         ),
         pytest.param(r"\mathrm{d}x", id="issue-686-mathrm-letter"),
+        pytest.param(r"\mathnormal{d}", id="issue-687-mathnormal"),
+        pytest.param(r"\mathrm{\mathnormal{d}x}", id="issue-687-mathnormal-in-mathrm"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -633,6 +635,19 @@ def test_array_position(position: str) -> None:
     assert convert(rf"\begin{{array}}[{position}]{{c|l}} a & b \\ c & d \end{{array}}") == convert(
         r"\begin{array}{c|l} a & b \\ c & d \end{array}"
     )
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\mathnormal{dx}", "{dx}", id="letters"),
+        pytest.param(r"\mathnormal{\alpha}", r"{\alpha}", id="greek"),
+        pytest.param(r"\mathnormal d", "d", id="unbraced"),
+        pytest.param(r"\mathnormal{2(}", "{2(}", id="number-and-fence"),
+    ],
+)
+def test_mathnormal(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
 
 
 @pytest.mark.parametrize(
