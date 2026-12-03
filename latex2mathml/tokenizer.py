@@ -30,6 +30,11 @@ PATTERN = re.compile(
     re.VERBOSE,
 )
 BRACE_PATTERN = re.compile(r"\\.|[{}]")
+# A comment in a text argument runs to the end of its line, and the next line's leading spaces go with it.
+# An escaped character such as \% or \\ is matched first and kept.
+TEXT_COMMENT_PATTERN = re.compile(r"(\\.)|%[^\n]*(?:\n[ \t]*)?")
+# Commands of the text_cmd pattern whose argument is a value, such as a URL or CSS, where % is a character.
+VALUE_COMMANDS = (commands.CLASS, commands.COLOR, commands.HREF, commands.STYLE, commands.TEXTCOLOR)
 
 
 def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
@@ -44,8 +49,11 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
         position = match.end()
         if match.group("text_cmd") is not None:
             closing = _closing_brace(latex_string, position)
+            argument = latex_string[position:closing]
+            if skip_comments and match.group("text_cmd") not in VALUE_COMMANDS:
+                argument = TEXT_COMMENT_PATTERN.sub(lambda m: m.group(1) or "", argument)
             yield match.group("text_cmd")
-            yield latex_string[position:closing]
+            yield argument
             position = closing + 1
             continue
         if match.group("verb") is not None:

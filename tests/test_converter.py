@@ -492,6 +492,8 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\skew1a.", id="issue-684-not-an-accent"),
         pytest.param(r"\skew1{}a", id="issue-684-empty-accent"),
         pytest.param(r"\skew1a{}", id="issue-684-empty-base"),
+        pytest.param("\\text{a % comment\nb}", id="issue-683-comment-in-text"),
+        pytest.param("\\text{%c\nab} x", id="issue-683-text-starts-with-comment"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -521,6 +523,7 @@ def test_mathrm_braced_letter_in_formula(latex: str, expected: str) -> None:
         pytest.param(r"\text{p < 0.05}", "p\u00a0<\u00a00.05", id="less-than"),
         pytest.param(r"\text{p > 0.05}", "p\u00a0>\u00a00.05", id="greater-than"),
         pytest.param(r"\text{A \& B}", "A\u00a0&\u00a0B", id="ampersand"),
+        pytest.param(r"\text{5 \% off}", "5\u00a0%\u00a0off", id="percent"),
         pytest.param(r"\text{]]>}", "]]>", id="cdata-end"),
         pytest.param(r"\verb|a<b|", "a<b", id="verb"),
         pytest.param(r"\mathbb{R} < \text{1 & 2}", "\u211d<1\u00a0&\u00a02", id="symbols-and-text"),
@@ -588,7 +591,7 @@ def test_braces_in_text_only_group(command: str, grouped: str, plain: str) -> No
     ],
 )
 def test_escaped_characters_in_text(command: str) -> None:
-    assert convert(command + r"{a \& b \% c \# d \_}") == convert(command + "{a & b % c # d _}")
+    assert convert(command + r"{a \& b \# d \_}") == convert(command + "{a & b # d _}")
 
 
 def test_attribute_parses_back() -> None:
@@ -764,6 +767,19 @@ def test_fraction_delimiters(latex: str, texts: list[str]) -> None:
     ],
 )
 def test_skew_arguments(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param("\\mbox{a % c\n  b}", r"\mbox{a b}", id="mbox"),
+        pytest.param("\\hbox{%c\nab}", r"\hbox{ab}", id="hbox"),
+        pytest.param("\\textrm{a%\nb}", r"\textrm{ab}", id="bare-percent"),
+        pytest.param("\\textbf{a %c\nb %d\nc}", r"\textbf{a b c}", id="two-comments"),
+    ],
+)
+def test_comment_in_text(latex: str, expected: str) -> None:
     assert convert(latex) == convert(expected)
 
 
