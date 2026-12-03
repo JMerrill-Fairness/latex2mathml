@@ -484,6 +484,10 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"{\genfrac(){0pt}{1}{a}{b}}+c", id="issue-677-in-braces"),
         pytest.param(r"\genfrac(){0pt}{0}{a}{b}\sum_i x", id="issue-677-style-stays"),
         pytest.param(r"\genfrac\langle\rangle{0pt}{1}{a}{b}", id="issue-681-genfrac-angle-brackets"),
+        pytest.param(r"x^\not= y", id="issue-682-not-superscript"),
+        pytest.param(r"\frac a\not= b", id="issue-682-not-denominator"),
+        pytest.param(r"\sqrt\not=x", id="issue-682-not-radicand"),
+        pytest.param(r"x^{\not}= y", id="issue-682-not-braced-superscript"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
