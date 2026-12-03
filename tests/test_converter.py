@@ -440,6 +440,9 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
         pytest.param(r"\genfrac{}){0pt}{1}{a}{b}", id="issue-664-empty-left-delimiter"),
         pytest.param(r"\genfrac(){}{1}{a}{b}", id="issue-664-empty-thickness"),
         pytest.param(r"\genfrac(){0pt}{}{a}{b}", id="issue-664-empty-style"),
+        pytest.param(r"\begin{array}[t]{c} a \end{array}", id="issue-665-array-top"),
+        pytest.param(r"\begin{array}[b]{cc} a & b \end{array}", id="issue-665-array-bottom"),
+        pytest.param(r"\begin{array}[c]{c} a \end{array}", id="issue-665-array-center"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -589,6 +592,21 @@ def test_backslash_pair_before_math_in_text(command: str) -> None:
 )
 def test_genfrac_arguments(latex: str, expected: str) -> None:
     assert convert(latex) == convert(expected)
+
+
+@pytest.mark.parametrize(
+    "position",
+    [
+        pytest.param("t", id="top"),
+        pytest.param("b", id="bottom"),
+        pytest.param("c", id="center"),
+        pytest.param("x", id="other-letter"),
+    ],
+)
+def test_array_position(position: str) -> None:
+    assert convert(rf"\begin{{array}}[{position}]{{c|l}} a & b \\ c & d \end{{array}}") == convert(
+        r"\begin{array}{c|l} a & b \\ c & d \end{array}"
+    )
 
 
 @pytest.mark.parametrize(

@@ -1,3 +1,4 @@
+from itertools import dropwhile
 from typing import Any, Iterable, Iterator, NamedTuple, Optional
 
 from latex2mathml import commands
@@ -668,6 +669,10 @@ def _get_environment_node(
         raise MissingEndError
     children = children[:-1]
     alignment = ""
+
+    if environment == "array" and len(children) and children[0].token == commands.OPENING_BRACKET:
+        # The array's vertical position ([t], [b] or [c]) is read and left out.
+        children = tuple(dropwhile(lambda child: child.token != commands.CLOSING_BRACKET, children))[1:]
 
     if len(children) and children[0].token == commands.OPENING_BRACKET:
         children_iter = iter(children)
