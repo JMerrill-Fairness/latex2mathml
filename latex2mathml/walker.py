@@ -380,10 +380,10 @@ def _walk(
             delimiter = None
 
             if token == commands.ABOVEWITHDELIMS:
-                delimiter = _next_token(tokens).lstrip("\\") + _next_token(tokens).lstrip("\\")
+                delimiter = _next_token(tokens) + _next_token(tokens)
             elif token == commands.ATOPWITHDELIMS:
                 attributes = {"linethickness": "0"}
-                delimiter = _next_token(tokens).lstrip("\\") + _next_token(tokens).lstrip("\\")
+                delimiter = _next_token(tokens) + _next_token(tokens)
             elif token == commands.BRACE:
                 delimiter = "{}"
             elif token == commands.BRACK:
@@ -604,7 +604,7 @@ def _genfrac_delimiter(tokens: Iterator[str]) -> str:
     delimiter = _next_token(tokens)
     if delimiter == commands.OPENING_BRACE:
         delimiter = "".join(_read_until_close_brace(tokens)) or "."
-    return delimiter.lstrip("\\")
+    return delimiter
 
 
 def _is_empty_group(node: Node) -> bool:
