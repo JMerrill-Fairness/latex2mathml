@@ -124,6 +124,10 @@ def _hbox_chain(levels: int) -> str:
         pytest.param(r"\begin{vmatrix}\end{vmatrix}", id="vmatrix"),
         pytest.param(r"\begin{Vmatrix}\end{Vmatrix}", id="upper-Vmatrix"),
         pytest.param(r"\begin{matrix}1^2\end{matrix}", id="command-inside-matrix"),
+        pytest.param(r"\begin{matrix} a & \end{matrix}", id="matrix-ending-in-an-empty-cell"),
+        pytest.param(r"\begin{matrix} a & b \\ c & \end{matrix}", id="matrix-last-row-ending-in-an-empty-cell"),
+        pytest.param(r"\begin{matrix} a & b \\ & \end{matrix}", id="matrix-last-row-of-empty-cells"),
+        pytest.param(r"\begin{matrix} a & b \\ \end{matrix}", id="matrix-ending-in-a-line-break"),
         pytest.param(r"\e", id="backslash-e"),
         pytest.param(
             r"\left[\begin{matrix}1 & 0 & 0 & 0\\0 & 1 & 0 & 0\\0 & 0 & 1 & 0\\0 & 0 & 0 & 1\end{matrix}\right]",
@@ -2013,6 +2017,32 @@ def test_macro_limits_hold_per_formula() -> None:
 def test_sibling_groups_after_a_macro() -> None:
     # nesting counts the levels open at once, not every group
     assert convert(r"\def\a{x}\a" + "{x}" * 300) == convert("x" + "{x}" * 300)
+
+
+@pytest.mark.parametrize(
+    ("begin", "end"),
+    [
+        pytest.param(r"\begin{matrix}", r"\end{matrix}", id="matrix"),
+        pytest.param(r"\begin{pmatrix}", r"\end{pmatrix}", id="pmatrix"),
+        pytest.param(r"\begin{bmatrix}", r"\end{bmatrix}", id="bmatrix"),
+        pytest.param(r"\begin{cases}", r"\end{cases}", id="cases"),
+        pytest.param(r"\begin{array}{cc}", r"\end{array}", id="array"),
+        pytest.param(r"\begin{matrix*}[r]", r"\end{matrix*}", id="matrix-star"),
+        pytest.param(r"\begin{smallmatrix}", r"\end{smallmatrix}", id="smallmatrix"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("empty", "filled"),
+    [
+        pytest.param(r"a &", r"a & {}", id="one-row"),
+        pytest.param(r"a & b \\ c &", r"a & b \\ c & {}", id="last-of-two-rows"),
+        pytest.param(r"a & &", r"a & {} & {}", id="two-empty-cells"),
+        pytest.param(r"a & b \\ &", r"a & b \\ {} & {}", id="row-of-empty-cells"),
+    ],
+)
+def test_empty_cell_is_a_cell(begin: str, end: str, empty: str, filled: str) -> None:
+    # pdflatex sets a trailing empty cell as it sets an explicit {} cell
+    assert convert(begin + empty + end) == convert(begin + filled + end).replace("><mrow /></mtd>", " />")
 
 
 def test_align_vs_align_star() -> None:
