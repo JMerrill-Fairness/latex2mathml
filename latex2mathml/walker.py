@@ -200,21 +200,34 @@ def _walk(
             node = Node(token=token, children=children, delimiter=delimiter)
         elif token in commands.BIG or token in commands.BIG_OPEN_CLOSE:
             delimiter = _next_token(tokens)
+            if delimiter in (terminator, commands.CLOSING_BRACE):
+                raise NoAvailableTokensError  # the group or the walk ends where the delimiter should be
             # pdflatex gives the argument, a token or a group, to \left: a macro at its start is expanded, its own
             # arguments taken from the rest of the argument, the first token is the delimiter, "." if there is none,
             # and the rest is set after it in the same box.
-            big_argument = _read_until_close_brace(tokens) if delimiter == commands.OPENING_BRACE else [delimiter]
+            braced = delimiter == commands.OPENING_BRACE
+            big_argument = _read_until_close_brace(tokens) if braced else [delimiter]
             reading = _Tokens(big_argument, tokens.depth, tokens.expansions)
             delimiter = next(reading, ".")
+            big_expanded = False
             while delimiter in _macros:
                 depth = reading.expand()
                 reading.push(_expand_macro(delimiter, reading, _macros), depth)
                 delimiter = next(reading, ".")
-            big_rest = list(reading)
+                big_expanded = True
+            delimiter_depth = reading.depth
+            big_rest = [(rest, reading.depth) for rest in reading]  # each with the depth it was read at
+            if delimiter.startswith(".") and delimiter[1:].isdigit():  # the tokenizer reads .5 as one number
+                delimiter, big_rest = ".", [(delimiter[1:], delimiter_depth), *big_rest]
             node = Node(token=token, text=delimiter)
-            if big_rest:
-                rest_nodes = _walk(_Tokens(big_rest, tokens.depth, tokens.expansions), macros=_macros)
-                node = Node(token=commands.BRACES, children=(node, *rest_nodes))
+            if big_rest and not braced and not big_expanded and (not limit or len(group) + 1 < limit):
+                # pdflatex reads \big.5 as \big. 5: the digits follow the delimiter, outside its box.
+                group.append(node)
+                node = Node(token=big_rest[0][0])
+            elif big_rest:
+                rest_tokens = _Tokens((), tokens.depth, tokens.expansions)
+                rest_tokens.put_back(big_rest)
+                node = Node(token=commands.BRACES, children=(node, *_walk(rest_tokens, macros=_macros)))
         elif token == commands.OPENING_BRACE:
             children = tuple(_walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros, egroup=font_argument))
             if len(children) and children[-1].token == commands.CLOSING_BRACE:
