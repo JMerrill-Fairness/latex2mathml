@@ -1,5 +1,5 @@
 from itertools import dropwhile
-from typing import Any, Iterable, Iterator, NamedTuple, Optional
+from typing import Any, Iterable, Iterator, NamedTuple, Optional, Union
 
 from latex2mathml import commands
 from latex2mathml.exceptions import (
@@ -8,6 +8,7 @@ from latex2mathml.exceptions import (
     DoubleSuperscriptsError,
     ExtraLeftOrMissingRightError,
     InvalidAlignmentError,
+    InvalidDelimiterError,
     InvalidNumberOfArgumentsError,
     InvalidStyleForGenfracError,
     InvalidWidthError,
@@ -34,7 +35,7 @@ CELL_ENDS = ("&", commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN)
 class Node(NamedTuple):
     token: str
     children: Optional[tuple[Any, ...]] = None
-    delimiter: Optional[str] = None
+    delimiter: Optional[Union[str, tuple[str, str]]] = None  # a fraction's two delimiters are a pair
     alignment: Optional[str] = None
     text: Optional[str] = None
     attributes: Optional[dict[str, str]] = None
@@ -428,19 +429,19 @@ def _walk(
             commands.OVER,
         ):
             attributes = None
-            delimiter = None
+            delimiters = None
 
             if token == commands.ABOVEWITHDELIMS:
-                delimiter = _delimiter(tokens, _macros) + _delimiter(tokens, _macros)
+                delimiters = (_fraction_delimiter(tokens, _macros), _fraction_delimiter(tokens, _macros))
             elif token == commands.ATOPWITHDELIMS:
                 attributes = {"linethickness": "0"}
-                delimiter = _delimiter(tokens, _macros) + _delimiter(tokens, _macros)
+                delimiters = (_fraction_delimiter(tokens, _macros), _fraction_delimiter(tokens, _macros))
             elif token == commands.BRACE:
-                delimiter = "{}"
+                delimiters = ("{", "}")
             elif token == commands.BRACK:
-                delimiter = "[]"
+                delimiters = ("[", "]")
             elif token == commands.CHOOSE:
-                delimiter = "()"
+                delimiters = ("(", ")")
 
             if token in (commands.ABOVE, commands.ABOVEWITHDELIMS):
                 dimension_node = _arguments(tokens, 1, terminator, _macros)[0]
@@ -474,7 +475,7 @@ def _walk(
                 children = (*numerator, *denominator)
             else:
                 children = (Node(token=commands.BRACES, children=tuple(numerator)), *denominator)
-            frac = Node(token=commands.FRAC, children=children, attributes=attributes, delimiter=delimiter)
+            frac = Node(token=commands.FRAC, children=children, attributes=attributes, delimiter=delimiters)
             group = [*group[:start], frac]
             if sibling is not None:
                 group.append(sibling)
@@ -518,13 +519,15 @@ def _walk(
                 node = Node(token=token, children=children, alignment="")
         elif token == commands.GENFRAC:
             # An empty argument means no delimiter, the default rule thickness or the current style.
-            left_delimiter = _genfrac_delimiter(tokens, terminator, _macros)
-            delimiter = left_delimiter + _genfrac_delimiter(tokens, terminator, _macros)
+            delimiters = (
+                _genfrac_delimiter(tokens, terminator, _macros),
+                _genfrac_delimiter(tokens, terminator, _macros),
+            )
             dimension_node, style_node = _genfrac_arguments(tokens, terminator, _macros)
             attributes = None if _is_empty_group(dimension_node) else {"linethickness": _unwrap_token(dimension_node)}
             style = None if _is_empty_group(style_node) else _get_style(style_node)
             children = _genfrac_arguments(tokens, terminator, _macros)
-            node = Node(token=token, children=children, delimiter=delimiter, attributes=attributes, modifier=style)
+            node = Node(token=token, children=children, delimiter=delimiters, attributes=attributes, modifier=style)
         elif token == commands.SIDESET:
             left, right, operator = _arguments(tokens, 3, terminator, _macros)
             left_token, left_children = _make_subsup(left)
@@ -710,12 +713,21 @@ def _unwrap_token(node: Node) -> str:
 
 
 def _genfrac_delimiter(tokens: _Tokens, terminator: Optional[str], macros: dict[str, tuple[list[str], int]]) -> str:
-    # pdflatex stops when the input ends, or the enclosing group or cell closes, before one of \genfrac's six arguments.
+    # pdflatex stops when the input ends, or the enclosing group or cell closes, before one of \genfrac's six arguments,
+    # and at an argument that is not a delimiter. A braced argument holds one delimiter, or none, which is ".".
     delimiter = _delimiter(tokens, macros)
     if delimiter in (terminator, commands.CLOSING_BRACE, *CELL_ENDS):
         raise NoAvailableTokensError
     if delimiter == commands.OPENING_BRACE:
-        delimiter = "".join(_read_until_close_brace(tokens)) or "."
+        braced = _read_until_close_brace(tokens)
+        if not braced:
+            return "."
+        group = _Tokens(braced, tokens.depth, parent=tokens)
+        delimiter = _delimiter(group, macros)
+        if next(group, None) is not None:
+            raise InvalidDelimiterError
+    if delimiter not in commands.TEX_DELIMITERS:
+        raise InvalidDelimiterError
     return delimiter
 
 
@@ -943,4 +955,15 @@ def _delimiter(tokens: _Tokens, macros: dict[str, tuple[list[str], int]]) -> str
         depth = tokens.expand()
         tokens.push(_expand_macro(token, tokens, macros), depth)
         token = _next_token(tokens)
+    if token.startswith(".") and token[1:].isdigit():  # the tokenizer reads ".5" as one number
+        tokens.unread(token[1:])
+        token = "."
     return token
+
+
+def _fraction_delimiter(tokens: _Tokens, macros: dict[str, tuple[list[str], int]]) -> str:
+    # pdflatex stops at a token that is not a delimiter with "Missing delimiter (. inserted)".
+    delimiter = _delimiter(tokens, macros)
+    if delimiter not in commands.TEX_DELIMITERS:
+        raise InvalidDelimiterError
+    return delimiter

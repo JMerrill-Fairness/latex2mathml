@@ -68,8 +68,6 @@ TEXT_PATTERN = re.compile(r"\\(?P<escaped>[#$%&_{}])|(?P<command>\\[a-zA-Z]+)|\\
 ESCAPED_CHARACTER_PATTERN = re.compile(r"\\[#$%&_{}]")
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 UNICODE_PATTERN = re.compile(r"(?:0?x)?([0-9A-Fa-f]+)")  # a hexadecimal code point, with x or 0x before it or not
-# Splits a fraction's two delimiters, each a character or a command such as \langle, \| or \{.
-DELIMITER_PATTERN = re.compile(r"\\[a-zA-Z]+|\\.|.")
 UNICODE_DECIMAL_PATTERN = re.compile(r"0*([0-9]{1,7})")  # ASCII digits, at most seven after zeros: U+10FFFF is 1114111
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
@@ -452,7 +450,7 @@ class Converter:
                 else:
                     element.text = text.replace(" ", "&#x000A0;")
                 self._set_font(element, "mtext", font)
-        elif node.delimiter is not None and command not in (commands.FRAC, commands.GENFRAC):
+        elif isinstance(node.delimiter, str):
             if node.delimiter != ".":
                 symbol = convert_symbol(node.delimiter)
                 element.text = node.delimiter if symbol is None else "&#x{};".format(symbol)
@@ -548,8 +546,8 @@ class Converter:
             self._convert_and_append_command(r"\vert", parent)
         elif node.token == r"\Vmatrix":
             self._convert_and_append_command(r"\Vert", parent)
-        elif node.token in (commands.FRAC, commands.GENFRAC) and node.delimiter is not None:
-            delimiter = DELIMITER_PATTERN.findall(node.delimiter)[delimiter_index]
+        elif isinstance(node.delimiter, tuple):
+            delimiter = node.delimiter[delimiter_index]
             if delimiter != ".":
                 self._convert_and_append_command(delimiter, parent, {"minsize": size, "maxsize": size})
         elif not is_prefix and node.token == commands.SKEW and node.attributes is not None:

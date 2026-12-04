@@ -42,6 +42,10 @@ class InvalidAlignmentError(Exception):
     pass
 
 
+class InvalidDelimiterError(Exception):
+    pass
+
+
 class InvalidWidthError(Exception):
     pass
 
