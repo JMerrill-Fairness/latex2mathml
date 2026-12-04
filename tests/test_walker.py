@@ -2002,6 +2002,19 @@ def _skew_definition(*accent: Node, base: Optional[str]) -> Node:
         pytest.param(
             r"\mathrm\def\x{y}", [Node(token=r"\mathrm", children=())], id="issue-686-definition-as-font-argument"
         ),
+        pytest.param(
+            r"{\tt \operatorname{2}}",
+            [
+                Node(
+                    token="{}",
+                    children=(
+                        Node(token=r"\tt", children=(Node(token=r"\operatorname"),)),
+                        Node(token="{}", children=(Node(token="2"),)),
+                    ),
+                )
+            ],
+            id="issue-687-operatorname-as-unbraced-argument",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:

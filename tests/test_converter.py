@@ -545,6 +545,13 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\genfrac(){0pt}{}{a}{b}", id="issue-664-empty-style"),
         pytest.param(r"\boldsymbol{\mathbf{\mathrm{d}x}}", id="issue-686-boldsymbol-mathbf-mathrm"),
         pytest.param(r"\boldsymbol{\mathbf{\mathrm{e}}^x}", id="issue-686-boldsymbol-mathbf-mathrm-superscript"),
+        pytest.param(r"\mathnormal{\operatorname{\mathrm{d}x}}", id="issue-687-operatorname-in-mathnormal"),
+        pytest.param(r"\mathnormal{\operatorname{\Delta}}", id="issue-687-operatorname-capital-greek-in-mathnormal"),
+        pytest.param(r"\operatorname{x\Delta\alpha 2}", id="issue-687-operatorname-letters"),
+        pytest.param(r"\operatorname{x_1\Omega}", id="issue-687-operatorname-subscript"),
+        pytest.param(r"\operatorname{\bf x}", id="issue-687-operatorname-switch"),
+        pytest.param(r"\operatorname{{\mit dx}}", id="issue-687-operatorname-mit"),
+        pytest.param(r"\boldsymbol{\operatorname{x\alpha}}", id="issue-687-operatorname-in-boldsymbol"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -731,6 +738,17 @@ def test_array_position(position: str) -> None:
     ],
 )
 def test_mathnormal(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\operatorname*{\Delta}", r"\operatorname{\Delta}", id="star"),
+        pytest.param(r"\operatornamewithlimits{\Delta}", r"\operatorname{\Delta}", id="withlimits"),
+    ],
+)
+def test_operatorname_argument(latex: str, expected: str) -> None:
     assert convert(latex) == convert(expected)
 
 
@@ -1471,6 +1489,7 @@ def test_math_alphabet_takes_closing_egroup(latex: str, expected: str) -> None:
         pytest.param(r"\mathrm{d}\limits_x", LimitsMustFollowMathOperatorError, id="mathrm-limits"),
         pytest.param(r"\mathrm{d}\nolimits_x", LimitsMustFollowMathOperatorError, id="mathrm-nolimits"),
         pytest.param(r"\mathrm{d}\limits^x_y", LimitsMustFollowMathOperatorError, id="mathrm-limits-subsup"),
+        pytest.param(r"{\operatorname}x", NoAvailableTokensError, id="operatorname-takes-closing-brace"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:

@@ -139,17 +139,17 @@ def _walk(
             # pdflatex gives the argument, a token or a group, to \left: a macro at its start is expanded, its own
             # arguments taken from the rest of the argument, the first token is the delimiter, "." if there is none,
             # and the rest is set after it in the same box.
-            argument = _read_until_close_brace(tokens) if delimiter == commands.OPENING_BRACE else [delimiter]
-            reading = _Tokens(argument, tokens.depth, parent=tokens)
+            big_argument = _read_until_close_brace(tokens) if delimiter == commands.OPENING_BRACE else [delimiter]
+            reading = _Tokens(big_argument, tokens.depth, parent=tokens)
             delimiter = next(reading, ".")
             while delimiter in _macros:
                 depth = reading.expand()
                 reading.push(_expand_macro(delimiter, reading, _macros), depth)
                 delimiter = next(reading, ".")
-            rest = list(reading)
+            big_rest = list(reading)
             node = Node(token=token, text=delimiter)
-            if rest:
-                rest_nodes = _walk(_Tokens(rest, tokens.depth, parent=tokens), macros=_macros)
+            if big_rest:
+                rest_nodes = _walk(_Tokens(big_rest, tokens.depth, parent=tokens), macros=_macros)
                 node = Node(token=commands.BRACES, children=(node, *rest_nodes))
         elif token == commands.OPENING_BRACE:
             children = tuple(_walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros, egroup=font_argument))
@@ -444,6 +444,18 @@ def _walk(
             attributes = {"href": _next_token(tokens)}
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             node = Node(token=token, children=children, attributes=attributes)
+        elif token in (commands.OPERATORNAME, commands.OPERATORNAMEWITHLIMITS) and not limit:
+            # The tokenizer folds \operatorname{name} into one token when the name is plain letters. Any other argument,
+            # starred or not, is read here, unless \operatorname is itself another command's unbraced argument. There it
+            # keeps its old reading: in {\tt \operatorname{2}} the walker reads \tt as a command with an argument, where
+            # pdflatex reads a switch, and \tt would otherwise set the whole operator in monospace.
+            argument = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+            if token == commands.OPERATORNAME and argument == (Node(token="*"),):
+                argument = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+            if argument[-1].token == terminator:
+                raise NoAvailableTokensError
+            children = _in_operator_font(argument)
+            node = children[0] if len(children) == 1 else Node(token=commands.BRACES, children=children)
         elif token in (
             commands.ABOVE,
             commands.ATOP,
@@ -826,6 +838,37 @@ def _get_style(node: Node) -> str:
     if style == "3":
         return commands.SCRIPTSCRIPTSTYLE
     raise InvalidStyleForGenfracError
+
+
+_OPERATOR_FONT_GROUPS = (commands.BRACES, commands.SUBSCRIPT, commands.SUPERSCRIPT, commands.SUBSUP)
+
+
+def _is_operator_letter(token: str) -> bool:
+    if len(token) == 1 and token.isascii() and token.isalpha():
+        return True
+    symbol = convert_symbol(token)
+    return symbol is not None and 0x391 <= int(symbol, 16) <= 0x3A9
+
+
+def _in_operator_font(nodes: tuple[Node, ...]) -> tuple[Node, ...]:
+    r"""
+    Sets the letters of an \operatorname argument in the operator font, upright roman, as pdflatex does.
+
+    The font reaches the Latin and the capital Greek letters, which MathML would set in italic, and not the small Greek
+    ones, which keep the math italic: pdflatex sets \operatorname{x\Delta\alpha} as cmr x, cmr Delta and cmm alpha. A
+    font command or a switch sets its own font (\mit included, which pdflatex reads as a switch), and the letters inside
+    other commands are left as they are.
+    """
+    result: list[Node] = []
+    for index, node in enumerate(nodes):
+        if node.token in commands.GLOBAL_FONTS or node.token == commands.MIT:
+            return (*result, *nodes[index:])
+        if node.children is None and _is_operator_letter(node.token):
+            node = Node(token=commands.MATHRM, children=(node,))
+        elif node.children is not None and node.token in _OPERATOR_FONT_GROUPS:
+            node = node._replace(children=_in_operator_font(node.children))
+        result.append(node)
+    return tuple(result)
 
 
 def _get_environment_node(
