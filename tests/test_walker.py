@@ -1978,6 +1978,30 @@ def _skew_definition(*accent: Node, base: Optional[str]) -> Node:
             ],
             id="issue-684-skew-smash",
         ),
+        pytest.param(
+            r"\mathit\mathrm{d}",
+            [
+                Node(token=r"\mathit", children=(Node(token=r"\mathrm", children=(Node(token="{}", children=()),)),)),
+                Node(token="d"),
+            ],
+            id="issue-686-math-alphabet-argument-of-math-alphabet",
+        ),
+        pytest.param(
+            r"\mathbf{\mathrm}d",
+            [
+                Node(
+                    token=r"\mathbf",
+                    children=(
+                        Node(token="{}", children=(Node(token=r"\mathrm", children=(Node(token="{}", children=()),)),)),
+                    ),
+                ),
+                Node(token="d"),
+            ],
+            id="issue-686-math-alphabet-ends-math-alphabet-argument",
+        ),
+        pytest.param(
+            r"\mathrm\def\x{y}", [Node(token=r"\mathrm", children=())], id="issue-686-definition-as-font-argument"
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
@@ -2173,6 +2197,12 @@ def test_fraction_delimiter_over_macro_depth_limit(latex: str) -> None:
             MaxMacroExpansionsExceededError,
             id="issue-663-macro-doubling",
         ),
+        pytest.param(r"{\mathrm}d", NoAvailableTokensError, id="issue-686-math-alphabet-takes-closing-brace"),
+        pytest.param(r"\frac{\mathrm}{y}d", NoAvailableTokensError, id="issue-686-math-alphabet-ends-frac-argument"),
+        pytest.param(r"{\boldsymbol}d", NoAvailableTokensError, id="issue-686-font-takes-closing-brace"),
+        pytest.param(r"\mathrm{dx}\limits_x", LimitsMustFollowMathOperatorError, id="issue-686-limits-after-mathrm"),
+        pytest.param(r"\mathbf{xy}\limits_z", LimitsMustFollowMathOperatorError, id="issue-686-limits-after-mathbf"),
+        pytest.param(r"\Bbb{RC}\limits_x", LimitsMustFollowMathOperatorError, id="issue-686-limits-after-bbb"),
     ],
 )
 def test_error(latex: str, exception: Union[tuple[Any, ...], Any]) -> None:
