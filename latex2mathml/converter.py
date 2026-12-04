@@ -5,8 +5,9 @@ from typing import Iterable, Iterator, Optional
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 from latex2mathml import commands
-from latex2mathml.exceptions import InvalidUnicodeError
+from latex2mathml.exceptions import InvalidUnicodeError, NoAvailableTokensError
 from latex2mathml.symbols_parser import convert_symbol
+from latex2mathml.tokenizer import tokenize
 from latex2mathml.walker import MULTIPRIMES, Node, walk
 
 COLUMN_ALIGNMENT_MAP = {"r": "right", "l": "left", "c": "center"}
@@ -395,7 +396,12 @@ class Converter:
                         mtext = None
                     else:
                         _row = SubElement(box, "mrow")
-                        self._convert_group(iter(walk(text, macros=self.macros)), _row)
+                        # An empty formula ($$ or $ $) leaves the mrow empty: walk raises when it has nothing to walk.
+                        if next(tokenize(text), None) is not None:
+                            # \hbox and \mbox set their math in text style, \text and the \text.. commands in the style
+                            # around them, which the walker notes on the node.
+                            display = "block" if node.modifier == commands.DISPLAYSTYLE else "inline"
+                            self._convert_group(iter(walk(text, display, macros=self.macros)), _row)
             else:
                 if command in (
                     commands.FBOX,
@@ -721,8 +727,12 @@ class Converter:
                 elif match == "}" and depth:
                     depth -= 1
                 string += match
+        if is_math_mode:
+            # The argument ends inside a formula. pdflatex stops there ("Missing $ inserted"), and MathJax raises
+            # "Math mode is not properly terminated".
+            raise NoAvailableTokensError
         if string:
-            yield string, Mode.MATH if is_math_mode else Mode.TEXT
+            yield string, Mode.TEXT
 
     @staticmethod
     def _convert_and_append_command(command: str, parent: Element, attributes: Optional[dict[str, str]] = None) -> None:
