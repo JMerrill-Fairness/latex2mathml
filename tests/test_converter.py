@@ -1762,6 +1762,21 @@ def test_macro_recursion_through_nested_levels(opening: str, closing: str, level
         ),
         pytest.param(r"\def\T{2pt}\genfrac()\T{1}ab", r"\genfrac(){2pt}{1}ab", "inline", id="genfrac-thickness-macro"),
         pytest.param(r"\def\T{2pt}\genfrac(){\T}{1}ab", r"\genfrac(){2pt}{1}ab", "inline", id="genfrac-braced-macro"),
+        pytest.param(r"\def\nn{\not\in}x^\nn", r"x^\not\in", "inline", id="issue-682-not-macro-as-superscript"),
+        pytest.param(r"\def\nn{\not\in}x_\nn", r"x_\not\in", "inline", id="issue-682-not-macro-as-subscript"),
+        pytest.param(r"\def\nn{\not\in}\sqrt\nn", r"\sqrt\not\in", "inline", id="issue-682-not-macro-as-radicand"),
+        pytest.param(
+            r"\newcommand{\n}[1]{\not#1}x^\n=", r"x^\not=", "inline", id="issue-682-not-macro-with-a-parameter"
+        ),
+        pytest.param(r"\def\nn{\not\in}{x^\nn}", r"{x^\not\in}", "inline", id="issue-682-not-macro-in-a-group"),
+        pytest.param(r"\def\ab{ab}x^\ab", r"x^ab", "inline", id="macro-as-superscript"),
+        pytest.param(r"\def\abc{abc}x^\abc_2", r"x^abc_2", "inline", id="macro-as-superscript-of-three-letters"),
+        pytest.param(
+            r"\newenvironment{e}{}{}\def\ab{ab}\begin{e}x^\ab\end{e}",
+            r"{x^ab}",
+            "inline",
+            id="macro-as-superscript-in-an-environment",
+        ),
     ],
 )
 def test_macro(latex: str, expected: str, display: str) -> None:
@@ -1787,26 +1802,18 @@ def test_macro_depth_in_frac_argument(count: int, raises: bool) -> None:
         assert convert(latex) == convert(r"\frac x b")
 
 
-def test_macro_limits_hold_per_formula() -> None:
-    converter = Converter()
-    latex = r"\def\a{x}" + r"\a" * 600
-    assert converter.convert(latex) == converter.convert(latex) == convert("x" * 600)
-
-
-def test_sibling_groups_after_a_macro() -> None:
-    # nesting counts the levels open at once, not every group
-    assert convert(r"\def\a{x}\a" + "{x}" * 300) == convert("x" + "{x}" * 300)
-
-
 @pytest.mark.parametrize(
     "latex",
     [
         pytest.param(r"\def\A{a\mathrel\A}\A", id="mathrel"),
         pytest.param(r"\def\B{1\sqrt\B}\B", id="sqrt"),
         pytest.param(r"\def\A{a\not\A}\A", id="not"),
+        pytest.param(r"\def\A{a\not\A}\A x", id="not-then-more"),
         pytest.param(r"\def\A{a\widehat\A}\A", id="widehat"),
         pytest.param(r"\def\A{a\kern\A}\A", id="kern"),
         pytest.param(r"\def\A{a\mathchoice\A}\A", id="mathchoice"),
+        pytest.param(r"\def\A{a\frac\A\A}\A", id="frac"),
+        pytest.param(r"\def\A{a\hat\A}x^\A", id="hat-in-a-superscript"),
     ],
 )
 def test_macro_recursion_through_an_argument_read_in_place(latex: str) -> None:
@@ -1814,6 +1821,15 @@ def test_macro_recursion_through_an_argument_read_in_place(latex: str) -> None:
     # of the expansion that made them. pdflatex stops with "TeX capacity exceeded".
     with pytest.raises(RecursionError, match=r"^Maximum macro expansion depth \(100\) exceeded$"):
         convert(latex)
+
+
+def test_macro_recursion_through_a_braced_superscript() -> None:
+    # Each expansion opens two levels, the superscript and its group, so #663's limit of 200 levels open at once in a
+    # formula with macros is reached before the depth limit.
+    with pytest.raises(
+        MaxMacroDepthExceededError, match=r"^Maximum nesting depth \(200\) exceeded in a formula with macros$"
+    ):
+        convert(r"\def\A{a^{\A}}\A")
 
 
 def test_macro_used_more_times_than_the_depth_limit() -> None:
@@ -1825,7 +1841,7 @@ def test_macro_used_more_times_than_the_depth_limit() -> None:
     [
         pytest.param("@@", id="in-place"),
         pytest.param("{@}{@}", id="in-groups"),
-        pytest.param(r"\frac@@", id="read-whole"),
+        pytest.param(r"\frac@@", id="as-arguments"),
     ],
 )
 def test_macro_doubling(body: str) -> None:
@@ -1840,6 +1856,17 @@ def test_macro_expansion_limit() -> None:
     assert convert(r"\def\a{x}" + r"\a" * 1000) == convert("x" * 1000)
     with pytest.raises(RecursionError, match=r"^Maximum number of macro expansions \(1000\) exceeded$"):
         convert(r"\def\a{x}" + r"\a" * 1001)
+
+
+def test_macro_limits_hold_per_formula() -> None:
+    converter = Converter()
+    latex = r"\def\a{x}" + r"\a" * 600
+    assert converter.convert(latex) == converter.convert(latex) == convert("x" * 600)
+
+
+def test_sibling_groups_after_a_macro() -> None:
+    # nesting counts the levels open at once, not every group
+    assert convert(r"\def\a{x}\a" + "{x}" * 300) == convert("x" + "{x}" * 300)
 
 
 def test_align_vs_align_star() -> None:
