@@ -27,6 +27,8 @@ MAX_MACRO_DEPTH = 100
 # What ends a cell or a row of a table: nothing before one is the operand, numerator or argument of what follows it.
 CELL_BOUNDARIES = ("&", commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN, commands.HLINE, commands.HDASHLINE)
 MAX_MACRO_EXPANSIONS = 1000
+# Tokens that end a cell or a row of a table, which no argument can be.
+CELL_ENDS = ("&", commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN)
 
 
 class Node(NamedTuple):
@@ -115,6 +117,8 @@ def _walk(
         elif token in stops:
             group.append(Node(token=token))
             break
+        elif limit and token in CELL_ENDS:
+            raise NoAvailableTokensError  # an argument is missing where the cell or the row ends
         elif (token == commands.RIGHT != terminator) or (token == commands.MIDDLE and terminator != commands.RIGHT):
             raise ExtraLeftOrMissingRightError
         elif token == commands.LEFT:
@@ -203,8 +207,8 @@ def _walk(
                 )
             else:
                 following = next(tokens, None)
-                if following is None:
-                    raise MissingSuperScriptOrSubscriptError
+                if following is None or following in CELL_ENDS:
+                    raise MissingSuperScriptOrSubscriptError  # the formula, the cell or the row ends before it
                 tokens.unread(following)
                 # the ' of x_1'^\A takes the macro whole too
                 after_prime = (
@@ -706,9 +710,9 @@ def _unwrap_token(node: Node) -> str:
 
 
 def _genfrac_delimiter(tokens: _Tokens, terminator: Optional[str], macros: dict[str, tuple[list[str], int]]) -> str:
-    # pdflatex stops when the input ends, or the enclosing group closes, before one of \genfrac's six arguments.
+    # pdflatex stops when the input ends, or the enclosing group or cell closes, before one of \genfrac's six arguments.
     delimiter = _delimiter(tokens, macros)
-    if delimiter in (terminator, commands.CLOSING_BRACE):
+    if delimiter in (terminator, commands.CLOSING_BRACE, *CELL_ENDS):
         raise NoAvailableTokensError
     if delimiter == commands.OPENING_BRACE:
         delimiter = "".join(_read_until_close_brace(tokens)) or "."
