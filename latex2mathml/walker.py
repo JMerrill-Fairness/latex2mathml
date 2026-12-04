@@ -558,7 +558,9 @@ def _walk(
                 ),
             )
         elif token == commands.SKEW:
-            # LaTeX's \skew{amount}{accent}{base}: an accent is applied to the base, anything else is set before it.
+            # LaTeX's \skew{amount}{accent}{base} sets {\mkern h accent{\mkern-h{base}\mkern h}\mkern-h}, h being half
+            # the amount: whatever in the accent waits for an argument, a macro's parameter too, takes the base group.
+            skew_depth = tokens.depth
             width_node = _arguments(tokens, 1, terminator, _macros)[0]
             width = width_node.token
             if width == commands.BRACES:
@@ -567,40 +569,42 @@ def _walk(
                 width = width_node.children[0].token
             if not width.isdigit():
                 raise InvalidWidthError
-            attributes = {"width": f"{0.0555 * int(width):.3f}em"}
-            accent = _consume_brace_arg(tokens)
-            if len(accent) == 1 and accent[0] in _macros:
-                # A macro given as the accent is expanded and \skew read again. TeX sets the expansion before the
-                # base, so one without parameters is the whole accent, and one with parameters takes the base first.
-                depth = tokens.expand()
-                expanded = _expand_macro(accent[0], tokens, _macros)
-                if not _macros[accent[0]][1]:
-                    expanded = [commands.OPENING_BRACE, *expanded, commands.CLOSING_BRACE]
-                tokens.push([token, width, *expanded], depth)
-                continue
-            base = _arguments(tokens, 1, terminator, _macros)[0]
-            base_nodes = base.children if base.token == commands.BRACES and base.children is not None else (base,)
-            if len(accent) == 1 and (
-                _takes_one_argument(accent[0])
-                or accent[0] in (commands.SMASH, commands.SQRT, *commands.EXTENSIBLE_ARROWS)
+            half = f"{0.0555 * int(width) / 2:.3f}em"
+            kern = Node(token=commands.MKERN, attributes={"width": half})
+            unkern = Node(token=commands.MKERN, attributes={"width": f"-{half}"})
+            accent_tokens = _skew_argument(tokens, terminator)
+            base_tokens = _skew_argument(tokens, terminator)
+            # Each token of the arguments keeps the macro depth it was read at, so a macro that expands to a \skew
+            # holding itself stops at the depth limit; what \skew adds is at the depth of \skew.
+            opening = (commands.OPENING_BRACE, commands.MKERN, f"-{half}", commands.OPENING_BRACE)
+            # the base's group, then the skew's
+            closing = (commands.CLOSING_BRACE, commands.MKERN, half, commands.CLOSING_BRACE, commands.CLOSING_BRACE)
+            skewed = [
+                *((added, skew_depth) for added in (commands.MKERN, half)),
+                *accent_tokens,
+                *((added, skew_depth) for added in opening),
+                *base_tokens,
+                *((added, skew_depth) for added in closing),
+            ]
+            skew_tokens = _Tokens((), skew_depth, parent=tokens)
+            for skewed_token, depth in reversed(skewed):
+                skew_tokens.push([skewed_token], depth)
+            # A macro in the accent with more parameters than the base group fills raises NoAvailableTokensError.
+            nodes = _walk(skew_tokens, terminator=commands.CLOSING_BRACE, block=block, macros=_macros)
+            ended = nodes[-1:] == [Node(token=commands.CLOSING_BRACE)] and next(skew_tokens, None) is None
+            if not ended or not _holds(nodes, unkern):
+                # Something in the accent wanted an argument after the base group, read the group as text, a color,
+                # a delimiter or a dimension, or dropped it. TeX stops on each, as the group starts with \mkern.
+                raise NoAvailableTokensError
+            nodes = nodes[:-1]
+            accent = _skewed_accent(nodes, kern, unkern)
+            if accent is not None and (
+                _takes_one_argument(accent.token)
+                or accent.token in (commands.SMASH, commands.SQRT, *commands.EXTENSIBLE_ARROWS)
             ):
-                node = Node(token=token, children=(Node(token=accent[0], children=base_nodes),), attributes=attributes)
+                node = Node(token=token, children=(accent,), attributes={"width": f"{0.0555 * int(width):.3f}em"})
             else:
-                # Not an accent: TeX moves it right by half the amount and sets the base where it would be.
-                accent_nodes = (
-                    tuple(_walk(_Tokens(accent, tokens.depth, parent=tokens), macros=_macros)) if accent else ()
-                )
-                half = f"{0.0555 * int(width) / 2:.3f}em"
-                nodes = (
-                    Node(token=commands.MKERN, attributes={"width": half}),
-                    *accent_nodes,
-                    Node(token=commands.MKERN, attributes={"width": f"-{half}"}),
-                    *base_nodes,
-                )
-                if not limit:
-                    group.extend(nodes)
-                    continue
-                node = Node(token=commands.BRACES, children=nodes)  # one node when read as an argument
+                node = Node(token=commands.BRACES, children=(*nodes, unkern))
         elif token.startswith(commands.BEGIN + "{"):
             node = _get_environment_node(token, tokens, macros=_macros, block=block)
         elif token == commands.NEWCOMMAND:
@@ -680,6 +684,42 @@ def _takes_one_argument(token: str) -> bool:
     return token in commands.COMMANDS_WITH_ONE_PARAMETER or (
         token.startswith(commands.MATH) and token not in commands.MATH_NON_FONT_COMMANDS
     )
+
+
+def _skew_argument(tokens: _Tokens, terminator: Optional[str]) -> list[tuple[str, int]]:
+    r"""An argument of \skew as TeX reads it: one token, or what a group holds without its braces, each token with
+    its macro depth."""
+    token = next(tokens, None)
+    if token is None or token in (terminator, commands.CLOSING_BRACE, "&"):
+        raise NoAvailableTokensError  # TeX stops at the end of the group, cell or formula
+    if token != commands.OPENING_BRACE:
+        return [(token, tokens.depth)]
+    argument: list[tuple[str, int]] = []
+    level = 1
+    for token in tokens:
+        if token == commands.OPENING_BRACE:
+            level += 1
+        elif token == commands.CLOSING_BRACE:
+            level -= 1
+            if level == 0:
+                break
+        argument.append((token, tokens.depth))
+    return argument
+
+
+def _holds(nodes: Iterable[Node], wanted: Node) -> bool:
+    return any(node == wanted or _holds(node.children or (), wanted) for node in nodes)
+
+
+def _skewed_accent(nodes: list[Node], kern: Node, unkern: Node) -> Optional[Node]:
+    r"""The accent with the base as its children, when \skew's accent is one command that took the base group alone."""
+    if len(nodes) == 2 and nodes[1].children is not None and len(nodes[1].children) == 1:
+        group = nodes[1].children[0]
+        if group.children is not None and len(group.children) == 3 and group.children[::2] == (unkern, kern):
+            base = group.children[1]
+            if base.token == commands.BRACES:
+                return Node(token=nodes[1].token, children=base.children)
+    return None
 
 
 def _make_subsup(node: Node) -> tuple[str, tuple[Node, ...]]:
