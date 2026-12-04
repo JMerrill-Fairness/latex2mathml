@@ -457,6 +457,15 @@ from latex2mathml.walker import MAX_MACRO_DEPTH
         pytest.param(r"\text{a $x$ b}^2", id="issue-661-text-with-a-superscript"),
         pytest.param(r"\textbf{a $x$}_1", id="issue-661-textbf-with-a-subscript"),
         pytest.param(r"\mbox{a $x$}^2", id="issue-661-mbox-with-a-superscript"),
+        pytest.param(r"\hbox{$\text{$c$}$}", id="issue-660-text-in-math-in-hbox"),
+        pytest.param(r"\hbox{$x^{\text{a $y$}}$ b}", id="issue-660-text-in-a-script-in-hbox"),
+        pytest.param(r"\text{\textbf{a}}", id="issue-660-command-in-text"),
+        pytest.param(r"\text{\emph{a}b}", id="issue-660-command-before-text"),
+        pytest.param(r"\text{\textcolor{red}{a} {b}}", id="issue-660-command-with-two-arguments"),
+        pytest.param(r"\text{\LaTeX{}b}", id="issue-660-command-with-an-empty-argument"),
+        pytest.param(r"\text{\textbf{{a}b}}", id="issue-660-group-in-a-command-argument"),
+        pytest.param(r"\text{\begin{tabular}{c}a\end{tabular}}", id="issue-660-environment-in-text"),
+        pytest.param(r"\hbox{\textbf{$x$}}", id="issue-660-command-around-math-in-hbox"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -561,6 +570,8 @@ def test_text_parses_back(latex: str, text: str) -> None:
     [
         pytest.param("{a {b} c}", "{a b c}", id="group"),
         pytest.param(r"{\\{a}}", r"{\\a}", id="group-after-backslash-pair"),
+        pytest.param("{{a}{b}}", "{ab}", id="group-after-group"),
+        pytest.param("{a {b $x$} c}", "{a b $x$ c}", id="group-around-math"),
     ],
 )
 @pytest.mark.parametrize(
@@ -584,6 +595,7 @@ def test_text_parses_back(latex: str, text: str) -> None:
         r"\textsf",
         r"\texttt",
         r"\textup",
+        r"\underbar",
     ],
 )
 def test_braces_in_text_only_group(command: str, grouped: str, plain: str) -> None:

@@ -59,10 +59,12 @@ OPERATORS = frozenset(
         r"\varsupsetneqq",
     )
 )
-MATH_MODE_PATTERN = re.compile(r"\\.|\$|[^\\$]+", re.DOTALL)
+MATH_MODE_PATTERN = re.compile(r"\\.|[${}]|[^\\${}]+", re.DOTALL)
 CHARACTER_REFERENCE_PATTERN = re.compile(r"&amp;(#x[0-9A-Fa-f]+;)")
-# In text: a character LaTeX escapes (\# \$ \% \& \_ \{ \}), another backslash pair, or a brace that only groups.
-TEXT_PATTERN = re.compile(r"\\([#$%&_{}])|(\\.)|[{}]")
+# In text: a character LaTeX escapes (\# \$ \% \& \_ \{ \}), a command name, another backslash pair, a brace, or
+# a run of other characters.
+TEXT_PATTERN = re.compile(r"\\(?P<escaped>[#$%&_{}])|(?P<command>\\[a-zA-Z]+)|\\.?|(?P<brace>[{}])|[^\\{}]+", re.DOTALL)
+ESCAPED_CHARACTER_PATTERN = re.compile(r"\\[#$%&_{}]")
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 UNICODE_PATTERN = re.compile(r"(?:0?x)?([0-9A-Fa-f]+)")  # a hexadecimal code point, with x or 0x before it or not
 # Splits a fraction's two delimiters, each a character or a command such as \langle, \| or \{.
@@ -383,11 +385,12 @@ class Converter:
                     box = SubElement(parent, "mrow")
                     box.append(element)
                 mtext: Optional[Element] = element
+                groups: list[bool] = []
                 for text, mode in pieces:
                     if mode == Mode.TEXT:
                         if mtext is None:
                             mtext = SubElement(box, tag, attributes)
-                        mtext.text = self._text(text).replace(" ", "&#x000A0;")
+                        mtext.text = self._text(text, groups).replace(" ", "&#x000A0;")
                         self._set_font(mtext, "mtext", font)
                         mtext = None
                     else:
@@ -403,7 +406,7 @@ class Converter:
                     commands.FCOLORBOX,
                 ):
                     element = SubElement(element, "mtext")
-                text = self._text(node.text) if command in TEXT_COMMANDS else node.text
+                text = self._text(node.text, []) if command in TEXT_COMMANDS else node.text
                 if command == commands.TAG:
                     element.text = f"({text})"
                 elif command == commands.TAGSTAR:
@@ -454,6 +457,16 @@ class Converter:
                     ),
                 )
                 self._convert_group(iter([new_node]), _parent, font)
+            elif command == commands.UNDERBAR:
+                # The tokenizer reads a braced argument of \underbar as text, which LaTeX sets in a box. An argument
+                # that is one escaped character, such as \_, is left to the symbol table: bare, it would be a command.
+                children = (
+                    child
+                    if ESCAPED_CHARACTER_PATTERN.fullmatch(child.token)
+                    else child._replace(token=self._text(child.token, []))
+                    for child in node.children
+                )
+                self._convert_group(children, _parent, font)
             elif command in commands.EXTENSIBLE_ARROWS:
                 for child in node.children:
                     padded = SubElement(
@@ -664,21 +677,49 @@ class Converter:
         return _alignment, " ".join(column_lines)
 
     @staticmethod
-    def _text(text: str) -> str:
-        # Writes the characters LaTeX escapes in text (\# \$ \% \& \_ \{ \}) without their backslash, keeps other
-        # backslash pairs as they are, and drops the braces that only group.
-        return TEXT_PATTERN.sub(r"\1\2", text)
+    def _text(text: str, groups: list[bool]) -> str:
+        r"""
+        Writes the characters LaTeX escapes in text (\# \$ \% \& \_ \{ \}) without their backslash, keeps other
+        backslash pairs as they are, and drops the braces that only group, as LaTeX prints neither. The braces of a
+        group that follows a command name, or another such group, with nothing between are kept, since they delimit
+        the command's arguments: the text shows \textbf{a} as it is written, not as \textbfa.
+
+        groups holds, for each group open before text starts, whether its braces are kept. A text command's argument
+        starts with none open; the pieces of text around the formulas in \hbox's argument share one list.
+        """
+        pieces = []
+        argument_may_follow = False
+        for match in TEXT_PATTERN.finditer(text):
+            if match.group("brace") == "{":
+                keep = argument_may_follow
+                groups.append(keep)
+            elif match.group("brace") == "}":
+                # A closing brace that closes no group is not a grouping brace, so it is kept.
+                keep = groups.pop() if groups else True
+            else:
+                keep = True
+            if keep:
+                pieces.append(match.group("escaped") or match.group())
+            argument_may_follow = keep and (match.group("command") is not None or match.group("brace") == "}")
+        return "".join(pieces)
 
     @staticmethod
     def _separate_by_mode(text: str) -> Iterator[tuple[str, Mode]]:
+        # A $ inside braces in the math does not end it: it belongs to a text command there, as in $\text{$x$}$.
+        # MathJax counts the braces in the math the same way (ParseUtil.internalMath).
         string = ""
         is_math_mode = False
+        depth = 0
         for match in MATH_MODE_PATTERN.findall(text):
-            if match == "$":
+            if match == "$" and depth == 0:
                 yield string, Mode.MATH if is_math_mode else Mode.TEXT
                 string = ""
                 is_math_mode = not is_math_mode
             else:
+                if is_math_mode and match == "{":
+                    depth += 1
+                elif match == "}" and depth:
+                    depth -= 1
                 string += match
         if string:
             yield string, Mode.MATH if is_math_mode else Mode.TEXT

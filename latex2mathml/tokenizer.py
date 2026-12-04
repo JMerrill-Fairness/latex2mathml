@@ -30,11 +30,12 @@ PATTERN = re.compile(
     re.VERBOSE,
 )
 BRACE_PATTERN = re.compile(r"\\.|[{}]")
-# TeX drops a comment before it reads an argument, so a brace in a comment does not count.
-COMMENTED_BRACE_PATTERN = re.compile(r"\\.|%[^\n]*|[{}]")
-# A comment in a text argument runs to the end of its line, and the next line's leading spaces go with it.
-# An escaped character such as \% or \\ is matched first and kept.
-TEXT_COMMENT_PATTERN = re.compile(r"(\\.)|%[^\n]*(?:\n[ \t]*)?")
+# TeX drops a comment before it reads an argument, so a brace in a comment does not count. The comment runs to the
+# end of its line, which a carriage return ends as well as a line feed.
+COMMENTED_BRACE_PATTERN = re.compile(r"\\.|%[^\r\n]*|[{}]")
+# A comment in a text argument runs to the end of its line, and the next line's leading spaces go with it. A line
+# ends at LF, CR or CRLF, as TeX reads it. An escaped character such as \% or \\ is matched first and kept.
+TEXT_COMMENT_PATTERN = re.compile(r"(\\.)|%[^\r\n]*(?:(?:\r\n?|\n)[ \t]*)?")
 # Commands of the text_cmd pattern whose argument is a URL or CSS, where % is a character: hyperref reads
 # \href's URL so, and MathJax reads \class and \style raw. In \color and \textcolor, % is a comment.
 VALUE_COMMANDS = (commands.CLASS, commands.HREF, commands.STYLE)
