@@ -337,7 +337,7 @@ def _walk(
             else:
                 node = Node(token=commands.SUPERSCRIPT, children=(previous, Node(token=commands.PRIME)))
         elif token in commands.COMMANDS_WITH_TWO_PARAMETERS:
-            children = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
+            children = _arguments(tokens, 2, terminator, _macros)
             if token in (commands.OVERSET, commands.STACKREL, commands.UNDERSET):
                 children = children[::-1]
             node = Node(token=token, children=children)

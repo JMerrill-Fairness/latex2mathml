@@ -2560,6 +2560,29 @@ def test_argument_at_cell_end(latex: str, exception: type[Exception]) -> None:
         walk(latex)
 
 
+# A command with two arguments needs both: pdflatex stops when the formula ends before the second, also after a macro
+# read whole as the first (\def\A{ab}\frac\A is \frac{ab} with nothing after it).
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"\frac a", id="frac"),
+        pytest.param(r"\binom a", id="binom"),
+        pytest.param(r"\overset a", id="overset"),
+        pytest.param(r"\def\A{ab}\frac\A", id="macro-read-whole"),
+        pytest.param(r"\def\A{ab}\def\B{\A}\frac\B", id="macro-of-a-macro-read-whole"),
+        pytest.param(r"\frac{\genfrac(){0pt}{}{a}{b}}", id="genfrac-as-the-only-argument"),
+        pytest.param(r"\skew1\displaystyle a\frac1", id="one-digit"),
+        pytest.param(r"\frac{\text{a {b}}{y}", id="unclosed-group-after-text"),
+        pytest.param(r"\frac{\href{a{b}c}{y}", id="unclosed-group-after-href"),
+        pytest.param(r"\frac{\begin%c{cases}x}{y}", id="comment-after-begin"),
+    ],
+)
+def test_two_arguments_missing_one(latex: str) -> None:
+    with pytest.raises(NoAvailableTokensError) as error:
+        walk(latex)
+    assert type(error.value) is NoAvailableTokensError
+
+
 # \genfrac takes six arguments; pdflatex stops when the input or the group ends before the last.
 @pytest.mark.parametrize(
     "latex",
