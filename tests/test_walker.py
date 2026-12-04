@@ -2061,6 +2061,60 @@ def _skew_definition(*accent: Node, base: Optional[str]) -> Node:
         # \not at the end of the formula stands for itself (#678), after a definition too: pdflatex sets \not\def\a{}
         # as \not.
         pytest.param(r"\not\def\a{}", [Node(token=r"\not")], id="issue-663-not-argument-is-a-definition"),
+        pytest.param(
+            r"\matrix{a & b} c",
+            [
+                Node(token=r"\matrix", children=(Node(token="a"), Node(token="&"), Node(token="b")), alignment=""),
+                Node(token="c"),
+            ],
+            id="matrix-without-begin-and-end-before-more",
+        ),
+        pytest.param(
+            r"\matrix a & b",
+            [Node(token=r"\matrix", children=(Node(token="a"), Node(token="&"), Node(token="b")), alignment="")],
+            id="matrix-without-braces",
+        ),
+        pytest.param(
+            r"{\matrix}",
+            [Node(token="{}", children=(Node(token=r"\matrix", children=(), alignment=""),))],
+            id="matrix-without-braces-in-a-group",
+        ),
+        pytest.param(
+            r"\def\b{{a & b}} \matrix\b",
+            [Node(token=r"\matrix", children=(Node(token="a"), Node(token="&"), Node(token="b")), alignment="")],
+            id="matrix-with-a-macro-for-its-body",
+        ),
+        pytest.param(
+            r"\matrix{a \over b & c}",
+            [
+                Node(
+                    token=r"\matrix",
+                    children=(
+                        Node(token=r"\frac", children=(Node(token="a"), Node(token="b"))),
+                        Node(token="&"),
+                        Node(token="c"),
+                    ),
+                    alignment="",
+                )
+            ],
+            id="over-within-a-cell-of-a-matrix-without-begin-and-end",
+        ),
+        pytest.param(
+            r"\color{red} a \\ b",
+            [
+                Node(
+                    token=r"\color",
+                    children=(Node(token="a"), Node(token=r"\\"), Node(token="b")),
+                    attributes={"mathcolor": "red"},
+                )
+            ],
+            id="color-before-a-line-break-outside-a-table",
+        ),
+        pytest.param(
+            r"a \\ ^2",
+            [Node(token="a"), Node(token=r"\\"), Node(token="^", children=(Node(token=""), Node(token="2")))],
+            id="superscript-after-a-line-break-outside-a-table",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
@@ -2120,7 +2174,17 @@ def test_fraction_delimiter_over_macro_depth_limit(latex: str) -> None:
             id="limits-after-a-row-boundary",
         ),
         pytest.param(
-            r"\begin{matrix} a & \over b \end{matrix}", NumeratorNotFoundError, id="over-at-the-start-of-a-cell"
+            r"\begin{matrix} x^\color{red} a & c \end{matrix}", MissingEndError, id="unbraced-color-as-a-superscript"
+        ),
+        pytest.param(
+            r"\begin{matrix} \frac\color{red} a & c \end{matrix}", MissingEndError, id="unbraced-color-as-a-numerator"
+        ),
+        pytest.param(
+            r"\begin{matrix} \sqrt\color{red} a & c \end{matrix}", MissingEndError, id="unbraced-color-under-a-root"
+        ),
+        pytest.param(r"\matrix", NoAvailableTokensError, id="matrix-at-the-end"),
+        pytest.param(
+            r"\sum \\ \limits_0", LimitsMustFollowMathOperatorError, id="limits-after-a-line-break-outside-a-table"
         ),
         pytest.param(r"\skew{}\hat b", InvalidWidthError, id="invalid-width"),
         pytest.param(r"\skew{X}\hat b", InvalidWidthError, id="invalid-width-not-number"),

@@ -25,7 +25,8 @@ from latex2mathml.tokenizer import tokenize
 
 MULTIPRIMES = "multiprimes"
 MAX_MACRO_DEPTH = 100
-# What ends a cell or a row of a table: nothing before one is the operand, numerator or argument of what follows it.
+# What ends a cell or a row of a table. A script after one has an empty base; in a table's body, \over and \color
+# also stop at one.
 CELL_BOUNDARIES = ("&", commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN, commands.HLINE, commands.HDASHLINE)
 MAX_MACRO_EXPANSIONS = 1000
 # Tokens that end a cell or a row of a table, which no argument can be.
@@ -156,8 +157,12 @@ def _walk(
     font_argument: bool = False,
     egroup: bool = False,
     text: bool = False,
+    cells: bool = False,
 ) -> list[Node]:
     """
+    cells: the walk reads a table's body or the rest of one of its cells. A cell boundary then ends what \\over takes
+    as its numerator, and the walks that read the rest of a cell (the argument of \\color and the denominator of
+    \\over) stop at one. Outside a table these read on across a line break, as pdflatex does.
     expand: read a macro in an argument as TeX's ^, _ and \\sqrt do, which expand it and take the first token of its
     expansion (x^\\A with \\A as ab is x^ab). Otherwise the macro is the whole argument, as for \\frac and \\mathbf.
     text: the macro is the whole argument, as its expansion's text, as the tokenizer reads \\underbar{ab}.
@@ -165,6 +170,7 @@ def _walk(
     egroup: the walk ends at the } of a math alphabet's braced argument, which TeX reads as \\egroup.
     """
     _macros = {} if macros is None else macros
+    cell_stops = CELL_BOUNDARIES if cells else ()
     group: list[Node] = []
     token: str
     has_available_tokens = False
@@ -453,16 +459,17 @@ def _walk(
             node = Node(token=token, text=args[-1], attributes=attributes)
         elif token == commands.COLOR:
             attributes = {"mathcolor": _next_token(tokens)}
-            children = tuple(_walk(tokens, terminator=terminator, macros=_macros, stops=CELL_BOUNDARIES, egroup=egroup))
+            children = tuple(
+                _walk(tokens, terminator=terminator, macros=_macros, stops=cell_stops, egroup=egroup, cells=cells)
+            )
             sibling = None
-            if len(children) and children[-1].token in (terminator, *CELL_BOUNDARIES):
+            if len(children) and children[-1].token in (terminator, *cell_stops):
                 children, sibling = children[:-1], children[-1]
             group.append(Node(token=token, children=children, attributes=attributes))
-            if sibling:
-                group.append(sibling)
-                if sibling.token != terminator and sibling.token not in stops:
-                    continue  # a cell or row boundary this walk does not stop at: the rest of the table follows
-            break
+            if sibling is None or sibling.token == terminator or sibling.token in stops:
+                group.extend(() if sibling is None else (sibling,))
+                break
+            node = sibling  # a boundary of the table whose body this walk reads: its next cell follows
         elif token in (commands.LEFTROOT, commands.UPROOT):
             # Consume the numeric argument but discard — MathML has no root index positioning
             tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
@@ -559,22 +566,23 @@ def _walk(
                 attributes = {"linethickness": "0"}
 
             denominator = tuple(
-                _walk(tokens, terminator=terminator, macros=_macros, stops=CELL_BOUNDARIES, egroup=egroup)
+                _walk(tokens, terminator=terminator, macros=_macros, stops=cell_stops, egroup=egroup, cells=cells)
             )
 
             sibling = None
-            if len(denominator) and denominator[-1].token in (terminator, *CELL_BOUNDARIES):
+            if len(denominator) and denominator[-1].token in (terminator, *cell_stops):
                 denominator, sibling = denominator[:-1], denominator[-1]
-            start = _cell_start(group)
+            start = _cell_start(group) if cells else 0
             numerator = group[start:]
 
+            # an operand is empty when nothing comes before or after the command in its cell, as LaTeX reads it
             if len(denominator) == 0:
-                if token in (commands.BRACE, commands.BRACK):
+                if token in (commands.BRACE, commands.BRACK) or cells:
                     denominator = (Node(token=commands.BRACES, children=()),)
                 else:
                     raise DenominatorNotFoundError
             if len(numerator) == 0:
-                if token in (commands.BRACE, commands.BRACK):
+                if token in (commands.BRACE, commands.BRACK) or cells:
                     numerator = [Node(token=commands.BRACES, children=())]
                 else:
                     raise NumeratorNotFoundError
@@ -587,11 +595,10 @@ def _walk(
                 children = (Node(token=commands.BRACES, children=tuple(numerator)), *denominator)
             frac = Node(token=commands.FRAC, children=children, attributes=attributes, delimiter=delimiters)
             group = [*group[:start], frac]
-            if sibling is not None:
-                group.append(sibling)
-                if sibling.token != terminator and sibling.token not in stops:
-                    continue  # a cell or row boundary this walk does not stop at: the rest of the table follows
-            break
+            if sibling is None or sibling.token == terminator or sibling.token in stops:
+                group.extend(() if sibling is None else (sibling,))
+                break
+            node = sibling  # a boundary of the table whose body this walk reads: its next cell follows
         elif token == commands.SQRT:
             root_nodes = None
             # \sqrt\A with \A as [3] is \sqrt{[}3]: LaTeX looks for the [ of an index before it expands a macro
@@ -618,16 +625,24 @@ def _walk(
             else:
                 node = Node(token=token, children=(next_node, Node(token=commands.BRACES, children=())))
         elif token in commands.MATRICES:
-            children = tuple(_walk(tokens, terminator=terminator, macros=_macros, egroup=egroup))
-            sibling = None
-            if len(children) and children[-1].token == terminator:
-                children, sibling = children[:-1], children[-1]
-            if len(children) == 1 and children[0].token == commands.BRACES and children[0].children:
-                children = children[0].children
-            if sibling is not None:
-                group.extend([Node(token=token, children=children, alignment=""), sibling])
-                break
+            following = _next_token(tokens)
+            if following == commands.OPENING_BRACE:
+                # the braced argument is the table's body, as for \begin{matrix}; an empty one stays an empty group
+                children = tuple(_walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros, cells=True))
+                if len(children) and children[-1].token == commands.CLOSING_BRACE:
+                    children = children[:-1]
+                node = Node(token=token, children=children or (Node(token=commands.BRACES, children=()),), alignment="")
             else:
+                tokens.unread(following)
+                children = tuple(_walk(tokens, terminator=terminator, macros=_macros, egroup=egroup, cells=True))
+                sibling = None
+                if len(children) and children[-1].token == terminator:
+                    children, sibling = children[:-1], children[-1]
+                if len(children) == 1 and children[0].token == commands.BRACES and children[0].children:
+                    children = children[0].children
+                if sibling is not None:
+                    group.extend([Node(token=token, children=children, alignment=""), sibling])
+                    break
                 node = Node(token=token, children=children, alignment="")
         elif token == commands.GENFRAC:
             # An empty argument means no delimiter, the default rule thickness or the current style.
@@ -761,7 +776,10 @@ def _walk(
 
 
 def _at_cell_start(group: list[Node]) -> bool:
-    """Whether the group is empty or ends in a cell boundary, so that its current cell or row has nothing yet."""
+    """Whether the group is empty or ends in a cell boundary, so that its current cell or row has nothing yet.
+
+    Outside a table this holds too: pdflatex sets a script after a line break on an empty base.
+    """
     return not group or group[-1].token in CELL_BOUNDARIES
 
 
@@ -998,7 +1016,8 @@ def _get_environment_node(
         return Node(token=commands.BRACES, children=tuple(result))
     terminator = rf"{commands.END}{{{environment}}}"
     bracket = tokens.peek() == commands.OPENING_BRACKET  # as for \sqrt, a macro that expands to [r] is not the option
-    children = tuple(_walk(tokens, terminator=terminator, macros=macros, block=block))
+    table = rf"\{environment}" in commands.MATRICES  # the environments written as a table, with a cell per &
+    children = tuple(_walk(tokens, terminator=terminator, macros=macros, block=block, cells=table))
     if len(children) and children[-1].token != terminator:
         raise MissingEndError
     children = children[:-1]
