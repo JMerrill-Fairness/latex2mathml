@@ -2058,6 +2058,9 @@ def _skew_definition(*accent: Node, base: Optional[str]) -> Node:
             [Node(token=r"\root", children=(Node(token="x"), Node(token="3")))],
             id="issue-663-index-inside-a-macro",
         ),
+        # \not at the end of the formula stands for itself (#678), after a definition too: pdflatex sets \not\def\a{}
+        # as \not.
+        pytest.param(r"\not\def\a{}", [Node(token=r"\not")], id="issue-663-not-argument-is-a-definition"),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
@@ -2221,7 +2224,6 @@ def test_fraction_delimiter_over_macro_depth_limit(latex: str) -> None:
             r"\sqrt[2]\def\a{}", NoAvailableTokensError, id="issue-663-sqrt-with-index-argument-is-a-definition"
         ),
         pytest.param(r"\root 2 \of\def\a{}", NoAvailableTokensError, id="issue-663-root-argument-is-a-definition"),
-        pytest.param(r"\not\def\a{}", NoAvailableTokensError, id="issue-663-not-argument-is-a-definition"),
         pytest.param(r"\not\frac", NoAvailableTokensError, id="issue-663-not-operand-without-arguments"),
         pytest.param(r"\not\text", NoAvailableTokensError, id="issue-663-not-operand-without-text"),
         pytest.param(r"x^\frac", NoAvailableTokensError, id="issue-663-superscript-without-arguments"),

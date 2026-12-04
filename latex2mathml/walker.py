@@ -155,10 +155,12 @@ def _walk(
     expand: bool = False,
     font_argument: bool = False,
     egroup: bool = False,
+    text: bool = False,
 ) -> list[Node]:
     """
     expand: read a macro in an argument as TeX's ^, _ and \\sqrt do, which expand it and take the first token of its
     expansion (x^\\A with \\A as ab is x^ab). Otherwise the macro is the whole argument, as for \\frac and \\mathbf.
+    text: the macro is the whole argument, as its expansion's text, as the tokenizer reads \\underbar{ab}.
     font_argument: the walk reads the argument of a math alphabet (see commands.MATH_ALPHABETS).
     egroup: the walk ends at the } of a math alphabet's braced argument, which TeX reads as \\egroup.
     """
@@ -348,6 +350,7 @@ def _walk(
                         macros=_macros,
                         expand=expand_argument,
                         font_argument=alphabet,
+                        text=token == commands.UNDERBAR,
                     )
                 )
             if token in commands.LOCAL_FONTS and children and children[-1].token == terminator:
@@ -361,12 +364,14 @@ def _walk(
         elif token == commands.NOT and not limit:
             # Read as an argument, \not is one math character and negates nothing (the else branch below).
             following = next(tokens, None)
-            if following is None:
-                node = Node(token=token)  # \not at the end of the formula
-            else:
+            if following is not None:
                 tokens.unread(following)
                 # \not is a symbol in LaTeX, so a macro after it expands in place: \not\A with \A as \in b is \not\in b
-                next_node = _arguments(tokens, 1, terminator, _macros, expand=True)[0]
+                operand = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=True))
+            if following is None or not operand:
+                node = Node(token=token)  # \not at the end of the formula, or of a macro's expansion that ends it
+            else:
+                next_node = operand[0]
                 if next_node.token == terminator:
                     group.extend((Node(token=token), next_node))
                     break
@@ -394,12 +399,16 @@ def _walk(
                 )
             node = Node(token=token, children=children)
         elif token in (commands.HSKIP, commands.HSPACE, commands.KERN, commands.MKERN, commands.MSKIP, commands.MSPACE):
-            children = _arguments(tokens, 1, terminator, _macros)
+            # \hskip, \kern, \mkern and \mskip are primitives, which expand a macro and read on: \def\A{1em x}\kern\A
+            # is \kern1em x. \hspace and \mspace are macros, which take it whole.
+            primitive = token in (commands.HSKIP, commands.KERN, commands.MKERN, commands.MSKIP)
+            children = _arguments(tokens, 1, terminator, _macros, expand=primitive)
             node = Node(token=token, attributes={"width": _unwrap_token(children[0])})
         elif token in (commands.RAISE, commands.LOWER, commands.MOVELEFT, commands.MOVERIGHT):
-            dim_children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+            # primitives: the dimension and the box are read in place, as for \kern
+            dim_children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=True))
             dim = _unwrap_token(dim_children[0]) if dim_children else "0"
-            children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+            children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=True))
             if token == commands.RAISE:
                 attributes = {"voffset": dim, "height": f"+{dim}", "depth": f"-{dim}"}
             elif token == commands.LOWER:
@@ -459,7 +468,8 @@ def _walk(
             tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             continue
         elif token == commands.MATHCHOICE:
-            choices = _arguments(tokens, 4, terminator, _macros)
+            # a primitive: \def\A{}\mathchoice\A{a}{b}{c}{d} is \mathchoice{a}{b}{c}{d}
+            choices = _arguments(tokens, 4, terminator, _macros, expand=True)
             # In block (display) mode use arg 0, in inline (text) mode use arg 1
             choice = choices[0] if block else choices[1]
             if choice.children:
@@ -541,7 +551,8 @@ def _walk(
                 delimiters = ("(", ")")
 
             if token in (commands.ABOVE, commands.ABOVEWITHDELIMS):
-                dimension_node = _arguments(tokens, 1, terminator, _macros)[0]
+                # a primitive, as \kern: \def\A{1pt x}a\above\A b is a\above1pt xb
+                dimension_node = _arguments(tokens, 1, terminator, _macros, expand=True)[0]
                 dimension = _unwrap_token(dimension_node)
                 attributes = {"linethickness": dimension}
             elif token in (commands.ATOP, commands.BRACE, commands.BRACK, commands.CHOOSE):
@@ -624,8 +635,8 @@ def _walk(
                 _genfrac_delimiter(tokens, terminator, _macros),
                 _genfrac_delimiter(tokens, terminator, _macros),
             )
-            dimension_node, style_node = _genfrac_arguments(tokens, terminator, _macros)
-            attributes = None if _is_empty_group(dimension_node) else {"linethickness": _unwrap_token(dimension_node)}
+            attributes = _genfrac_thickness(tokens, terminator, _macros)
+            (style_node,) = _genfrac_arguments(tokens, terminator, _macros, count=1)
             style = None if _is_empty_group(style_node) else _get_style(style_node)
             children = _genfrac_arguments(tokens, terminator, _macros)
             node = Node(token=token, children=children, delimiter=delimiters, attributes=attributes, modifier=style)
@@ -722,7 +733,9 @@ def _walk(
         elif token in _macros:
             depth = tokens.expand()
             expanded = _expand_macro(token, tokens, _macros)
-            if limit and not expand:
+            if limit and text and not expand:
+                node = Node(token="".join(tokens.expansion(expanded)))
+            elif limit and not expand:
                 # The macro is the whole argument, as \frac and \mathbf read it; one that expands to nothing is
                 # still the argument, as {} is: \frac\A bc is \frac{}bc.
                 whole = tokens.expansion(expanded)
@@ -871,11 +884,29 @@ def _genfrac_delimiter(tokens: _Tokens, terminator: Optional[str], macros: dict[
     return delimiter
 
 
-def _genfrac_arguments(
+def _genfrac_thickness(
     tokens: _Tokens, terminator: Optional[str], macros: dict[str, tuple[list[str], int]]
+) -> Optional[dict[str, str]]:
+    # \genfrac's third argument. amsmath tests it for emptiness before expanding it, so an empty one is the default
+    # rule thickness, and any other is a dimension that pdflatex reads from its expansion: a macro that expands to
+    # nothing, as in \def\A{}\genfrac()\A{1}ab, stops it with "Missing number".
+    token = _next_token(tokens)
+    if token in (terminator, commands.CLOSING_BRACE, *CELL_ENDS):
+        raise NoAvailableTokensError
+    argument = _read_until_close_brace(tokens) if token == commands.OPENING_BRACE else [token]
+    if not argument:
+        return None
+    dimension = _walk(_Tokens(argument, tokens.depth, tokens.expansions), macros=macros)
+    if not dimension:
+        raise InvalidWidthError
+    return {"linethickness": _unwrap_token(dimension[0])}
+
+
+def _genfrac_arguments(
+    tokens: _Tokens, terminator: Optional[str], macros: dict[str, tuple[list[str], int]], count: int = 2
 ) -> tuple[Node, ...]:
-    # Reads two of \genfrac's arguments, and stops where _genfrac_delimiter does.
-    arguments = _arguments(tokens, 2, terminator, macros)
+    # Reads count of \genfrac's arguments, and stops where _genfrac_delimiter does.
+    arguments = _arguments(tokens, count, terminator, macros)
     if any(argument.token in (terminator, commands.CLOSING_BRACE) for argument in arguments):
         raise NoAvailableTokensError
     return arguments
