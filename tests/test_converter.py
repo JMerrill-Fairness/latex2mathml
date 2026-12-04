@@ -474,6 +474,11 @@ from latex2mathml.walker import MAX_MACRO_DEPTH
         pytest.param(r"\textbf{$ $}", id="issue-661-blank-formula"),
         pytest.param(r"\mbox{a $$ b}", id="issue-661-mbox-empty-formula"),
         pytest.param(r"\hbox{a $$ b}", id="issue-661-hbox-empty-formula"),
+        pytest.param(r"\colorbox{red}{A \& B}", id="issue-662-colorbox"),
+        pytest.param(r"\fcolorbox{red}{blue}{A \# B}", id="issue-662-fcolorbox"),
+        pytest.param(r"\colorbox{red}{\# \$ \% \& \_ \{ \}}", id="issue-662-colorbox-escapes"),
+        pytest.param(r"\underbar{A \& B}", id="issue-662-underbar"),
+        pytest.param(r"\underbar{\_}", id="issue-662-underbar-escape"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -632,9 +637,11 @@ def test_braces_in_text_only_group(command: str, grouped: str, plain: str) -> No
         r"\textsf",
         r"\texttt",
         r"\textup",
+        r"\underbar",
     ],
 )
 def test_escaped_characters_in_text(command: str) -> None:
+    # A bare % would start a comment, which hides the closing brace in LaTeX, so \% is left to the snapshot.
     assert convert(command + r"{a \& b \# d \_}") == convert(command + "{a & b # d _}")
 
 

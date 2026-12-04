@@ -90,12 +90,14 @@ MOVABLE_LIMIT_TEXTS = {
 }
 
 
-# Commands besides \hbox whose argument LaTeX typesets as text.
+# Commands besides \hbox whose argument LaTeX typesets as text (for \colorbox and \fcolorbox, the last argument).
 TEXT_COMMANDS = frozenset(
     (
         commands.CLAP,
+        commands.COLORBOX,
         commands.EMPH,
         commands.FBOX,
+        commands.FCOLORBOX,
         commands.LLAP,
         commands.MBOX,
         commands.RLAP,
