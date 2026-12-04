@@ -297,9 +297,11 @@ class Converter:
                     code = arg.token
                 else:
                     code = ""
-                decimal = UNICODE_DECIMAL_PATTERN.fullmatch(code)
+                # Digits in braces are a decimal code point, as in MathJax; x263A is hexadecimal. An unbraced argument
+                # is one character there, which the tokenizer splits off; digits after a macro's \unicode keep master's.
+                decimal = UNICODE_DECIMAL_PATTERN.fullmatch(code) if arg and arg.children else None
                 if decimal is not None:
-                    code = f"{int(decimal.group(1)):X}"  # decimal, as MathJax reads it; x263A is hexadecimal
+                    code = f"{int(decimal.group(1)):X}"
                 match = UNICODE_PATTERN.fullmatch(code)
                 if match is None or not _is_xml_character(int(match.group(1), 16)):
                     raise InvalidUnicodeError
