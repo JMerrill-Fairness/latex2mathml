@@ -540,6 +540,7 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\boldsymbol{\mathrm{\text{a}}}", id="issue-686-boldsymbol-mathrm-text"),
         pytest.param(r"\skew1\sqrt a", id="issue-684-sqrt"),
         pytest.param(r"\skew1\xrightarrow a", id="issue-684-xrightarrow"),
+        pytest.param(r"\genfrac(){0pt}{}{a}{b}", id="issue-664-empty-style"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -1121,6 +1122,35 @@ def test_unterminated_formula_in_text_raises(command: str, argument: str) -> Non
     with pytest.raises(NoAvailableTokensError) as error:
         convert(command + argument)
     assert type(error.value) is NoAvailableTokensError
+
+
+# With an empty style, pdflatex sets \genfrac in the current style: its delimiters are those of style 0 in display
+# style and those of style 1, 2 or 3 elsewhere.
+@pytest.mark.parametrize(
+    ("latex", "display", "size"),
+    [
+        pytest.param(r"\genfrac(){0pt}{}{a}{b}", "inline", "1.2em", id="inline"),
+        pytest.param(r"\genfrac(){0pt}{}{a}{b}", "block", "2.047em", id="block"),
+        pytest.param(r"x^{\genfrac(){0pt}{}{a}{b}}", "inline", "1.2em", id="superscript"),
+        pytest.param(r"x^{\genfrac(){0pt}{}{a}{b}}", "block", "1.2em", id="superscript-in-block"),
+        pytest.param(r"x_{\genfrac(){0pt}{}{a}{b}}", "block", "1.2em", id="subscript-in-block"),
+        pytest.param(r"x_1^{\genfrac(){0pt}{}{a}{b}}", "block", "1.2em", id="subscript-and-superscript-in-block"),
+        pytest.param(r"\sum_{\genfrac(){0pt}{}{a}{b}}", "block", "1.2em", id="limit-in-block"),
+        pytest.param(r"\sum_1^{\genfrac(){0pt}{}{a}{b}}", "block", "1.2em", id="limits-in-block"),
+        pytest.param(r"\overbrace{x}^{\genfrac(){0pt}{}{a}{b}}", "block", "1.2em", id="overbrace-in-block"),
+        pytest.param(r"\sqrt[{\genfrac(){0pt}{}{a}{b}}]{x}", "block", "1.2em", id="root-index-in-block"),
+        pytest.param(r"\frac{\genfrac(){0pt}{}{a}{b}}{c}", "block", "1.2em", id="numerator-in-block"),
+        pytest.param(r"\begin{matrix}{\genfrac(){0pt}{}{a}{b}}\end{matrix}", "block", "1.2em", id="matrix-in-block"),
+        pytest.param(r"\textstyle\genfrac(){0pt}{}{a}{b}", "block", "1.2em", id="textstyle-in-block"),
+        pytest.param(r"\displaystyle\genfrac(){0pt}{}{a}{b}", "inline", "2.047em", id="displaystyle"),
+        pytest.param(r"a\sqrt{\genfrac(){0pt}{}{a}{b}}", "block", "2.047em", id="square-root-in-block"),
+        pytest.param(r"\overset{x}{\genfrac(){0pt}{}{a}{b}}", "block", "2.047em", id="base-in-block"),
+        pytest.param(r"\begin{align}{\genfrac(){0pt}{}{a}{b}}\end{align}", "block", "2.047em", id="align"),
+    ],
+)
+def test_genfrac_empty_style_delimiters(latex: str, display: str, size: str) -> None:
+    math = convert_to_element(latex, display=display)
+    assert [mo.get("minsize") for mo in math.iter("mo") if "minsize" in mo.attrib] == [size, size]
 
 
 @pytest.mark.parametrize(
