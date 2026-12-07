@@ -1,8 +1,9 @@
-from itertools import chain
+from itertools import accumulate, chain, groupby
 from typing import Any, Iterator, NamedTuple, Optional
 
 from latex2mathml import commands
 from latex2mathml.exceptions import (
+    ArgumentHasExtraCloseBraceError,
     DenominatorNotFoundError,
     DoubleSubscriptsError,
     DoubleSuperscriptsError,
@@ -15,6 +16,7 @@ from latex2mathml.exceptions import (
     MissingSuperScriptOrSubscriptError,
     NoAvailableTokensError,
     NumeratorNotFoundError,
+    UseDoesNotMatchDefinitionError,
 )
 from latex2mathml.symbols_parser import convert_symbol
 from latex2mathml.tokenizer import tokenize
@@ -33,7 +35,20 @@ class Node(NamedTuple):
     modifier: Optional[str] = None
 
 
-def walk(data: str, display: str = "inline", macros: Optional[dict[str, tuple[list[str], int]]] = None) -> list[Node]:
+class Macro(NamedTuple):
+    """A command a formula defines, as TeX keeps one: its replacement text, its number of parameters and, for a
+    \\def, its parameter text, such as ("(", "#1", ";", "#2", ")") for \\def\\pair(#1;#2){(#1;#2)}. A command with
+    no parameter text takes each of its parameters undelimited, as one \\newcommand defines does."""
+
+    body: list[str]
+    nargs: int
+    parameters: tuple[str, ...] = ()
+
+
+Macros = dict[str, Macro]
+
+
+def walk(data: str, display: str = "inline", macros: Optional[Macros] = None) -> list[Node]:
     tokens = tokenize(data)
     block = display == "block"
     return _walk(tokens, block=block, macros={} if macros is None else macros)
@@ -44,7 +59,7 @@ def _walk(
     terminator: Optional[str] = None,
     limit: int = 0,
     block: bool = False,
-    macros: Optional[dict[str, tuple[list[str], int]]] = None,
+    macros: Optional[Macros] = None,
     depth: int = 0,
 ) -> list[Node]:
     _macros = {} if macros is None else macros
@@ -463,7 +478,7 @@ def _walk(
         elif token == commands.NEWCOMMAND:
             _parse_newcommand(tokens, _macros)
             continue
-        elif token == commands.DEF:
+        elif token in (commands.DEF, commands.GDEF):
             _parse_def(tokens, _macros)
             continue
         elif token == commands.DECLAREMATHOPERATOR:
@@ -542,7 +557,7 @@ def _get_style(node: Node) -> str:
 def _get_environment_node(
     token: str,
     tokens: Iterator[str],
-    macros: Optional[dict[str, tuple[list[str], int]]] = None,
+    macros: Optional[Macros] = None,
     block: bool = False,
 ) -> Node:
     _macros = {} if macros is None else macros
@@ -550,8 +565,8 @@ def _get_environment_node(
     environment = token[start_index:-1]
     env_key = f"\\begin{{{environment}}}"
     if env_key in _macros:
-        begin_body, nargs = _macros[env_key]
-        end_body, _ = _macros.get(f"\\end{{{environment}}}", ([], 0))
+        begin_body, nargs, _ = _macros[env_key]
+        end_body = _macros[f"\\end{{{environment}}}"].body
         args: list[list[str]] = []
         for _ in range(nargs):
             args.append(_consume_brace_arg(tokens))
@@ -620,7 +635,7 @@ def _parse_optional_int(tokens: Iterator[str]) -> tuple[int, str]:
     return int(nargs_str), next(tokens)
 
 
-def _parse_newcommand(tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> None:
+def _parse_newcommand(tokens: Iterator[str], macros: Macros) -> None:
     name_tokens = _consume_brace_arg(tokens)
     name = "".join(name_tokens)
     nargs, peek = _parse_optional_int(tokens)
@@ -633,7 +648,7 @@ def _parse_newcommand(tokens: Iterator[str], macros: dict[str, tuple[list[str], 
         body = _read_until_close_brace(tokens)
     else:
         body = [peek]
-    macros[name] = (body, nargs)
+    macros[name] = Macro(body, nargs)
 
 
 def _read_until_close_brace(tokens: Iterator[str]) -> list[str]:
@@ -653,7 +668,7 @@ def _read_until_close_brace(tokens: Iterator[str]) -> list[str]:
     return content
 
 
-def _parse_newenvironment(tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> None:
+def _parse_newenvironment(tokens: Iterator[str], macros: Macros) -> None:
     name_tokens = _consume_brace_arg(tokens)
     name = "".join(name_tokens)
     nargs, peek = _parse_optional_int(tokens)
@@ -662,30 +677,44 @@ def _parse_newenvironment(tokens: Iterator[str], macros: dict[str, tuple[list[st
     else:
         begin_body = [peek]
     end_body = _consume_brace_arg(tokens)
-    macros[f"\\begin{{{name}}}"] = (begin_body, nargs)
-    macros[f"\\end{{{name}}}"] = (end_body, 0)
+    macros[f"\\begin{{{name}}}"] = Macro(begin_body, nargs)
+    macros[f"\\end{{{name}}}"] = Macro(end_body, 0)
 
 
-def _parse_def(tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> None:
+def _parse_def(tokens: Iterator[str], macros: Macros) -> None:
+    """A \\def or \\gdef: the command's name, its parameter text up to the {, and its replacement text. A # just before
+    the { delimits the last parameter by the {, which TeX puts back at the end of the replacement text."""
     name = next(tokens)
-    nargs = 0
-    for t in tokens:
-        if t == "#":
-            param = next(tokens, "")
-            if param.isdigit():
-                nargs = max(nargs, int(param))
-        elif t == "{":
+    parameters: list[str] = []
+    for token in tokens:
+        if token == "{":
             break
+        if token != "#":
+            parameters.append(token)
+            continue
+        number = next(tokens, "")
+        if number == "{":
+            parameters.append("{")
+            body = [*_read_until_close_brace(tokens), "{"]
+            macros[name] = Macro(body, sum(map(_is_parameter, parameters)), tuple(parameters))
+            return
+        # A parameter is # and one digit: in \\def\\f#12{...} the 2 delimits #1.
+        parameters.append("#" + number[:1])
+        parameters.extend(tokenize(number[1:]))
     body = _read_until_close_brace(tokens)
-    macros[name] = (body, nargs)
+    macros[name] = Macro(body, sum(map(_is_parameter, parameters)), tuple(parameters))
 
 
-def _parse_declare_math_operator(tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> None:
+def _is_parameter(token: str) -> bool:
+    return len(token) == 2 and token[0] == "#" and token[1] in "123456789"
+
+
+def _parse_declare_math_operator(tokens: Iterator[str], macros: Macros) -> None:
     name_tokens = _consume_brace_arg(tokens)
     name = "".join(name_tokens)
     text_tokens = _consume_brace_arg(tokens)
     text = "".join(text_tokens)
-    macros[name] = ([rf"\operatorname{{{text}}}"], 0)
+    macros[name] = Macro([rf"\operatorname{{{text}}}"], 0)
 
 
 def _substitute_params(body: list[str], args: list[list[str]]) -> list[str]:
@@ -707,11 +736,103 @@ def _substitute_params(body: list[str], args: list[list[str]]) -> list[str]:
     return expanded
 
 
-def _expand_macro(token: str, tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> list[str]:
-    body, nargs = macros[token]
-    if nargs == 0:
-        return list(body)
-    args: list[list[str]] = []
-    for _ in range(nargs):
-        args.append(_consume_brace_arg(tokens))
-    return _substitute_params(body, args)
+def _expand_macro(token: str, tokens: Iterator[str], macros: Macros) -> list[str]:
+    """The command's replacement text, its arguments read from the tokens after it as TeX reads them, followed by
+    what is left of a token an argument ended inside."""
+    macro = macros[token]
+    prefix, delimiters = _parameter_text(macro.parameters or tuple(f"#{n}" for n in range(1, macro.nargs + 1)))
+    reader = _Arguments(tokens)
+    for expected in prefix:
+        if reader.next()[0] != expected:
+            raise UseDoesNotMatchDefinitionError(f"Use of {token} doesn't match its definition")
+    args = [_delimited(reader, delimiter, token) if delimiter else _undelimited(reader) for delimiter in delimiters]
+    return [*_substitute_params(macro.body, args), *reader.rest()]
+
+
+def _parameter_text(parameters: tuple[str, ...]) -> tuple[list[str], list[list[str]]]:
+    """The tokens before a command's first parameter, which its use must repeat, and the delimiter of each of its
+    parameters, empty for one that is undelimited."""
+    prefix: list[str] = []
+    delimiters: list[list[str]] = []
+    for token in parameters:
+        if _is_parameter(token):
+            delimiters.append([])
+        elif delimiters:
+            delimiters[-1].append(token)
+        else:
+            prefix.append(token)
+    return prefix, delimiters
+
+
+class _Arguments:
+    """The tokens after a command, read for its arguments as TeX reads them: a number or a dimension one character at
+    a time, so that an argument can end inside one, as \\f 12 gives \\f the 1 and leaves the 2 after it.
+
+    Each piece read comes with the token it was split from, numbered from 1 (0 for a token read whole), so that the
+    pieces of one token that stay together in an argument are joined again."""
+
+    def __init__(self, tokens: Iterator[str]) -> None:
+        self._tokens = tokens
+        self._left = ""
+        self._split = 0
+
+    def next(self) -> tuple[str, int]:
+        if self._left:
+            character, self._left = self._left[0], self._left[1:]
+            return character, self._split
+        token = next(self._tokens, None)
+        if token is None:
+            raise NoAvailableTokensError
+        if token.lstrip("-")[:1] in tuple("0123456789."):
+            self._split += 1
+            self._left = token[1:]
+            return token[0], self._split
+        return token, 0
+
+    def rest(self) -> list[str]:
+        """What is left of the token last split, as tokens."""
+        return list(tokenize(self._left))
+
+
+def _joined(pieces: list[tuple[str, int]]) -> list[str]:
+    """The tokens of an argument read in pieces, the pieces of one token joined again."""
+    tokens: list[str] = []
+    for split, run in groupby(pieces, key=lambda piece: piece[1]):
+        texts = [text for text, _ in run]
+        tokens.extend(tokenize("".join(texts)) if split else texts)
+    return tokens
+
+
+def _undelimited(reader: _Arguments) -> list[str]:
+    """An undelimited argument: the next token, or the group it opens without its braces."""
+    piece = reader.next()
+    if piece[0] != "{":
+        return _joined([piece])
+    pieces: list[tuple[str, int]] = []
+    depth = 1
+    while True:
+        piece = reader.next()
+        depth += (piece[0] == "{") - (piece[0] == "}")
+        if depth == 0:
+            return _joined(pieces)
+        pieces.append(piece)
+
+
+def _delimited(reader: _Arguments, delimiter: list[str], name: str) -> list[str]:
+    """A delimited argument: the fewest tokens, balanced in braces, that the delimiter follows. An argument that is
+    one group loses its braces."""
+    pieces: list[tuple[str, int]] = []
+    depth = 0
+    while True:
+        piece = reader.next()
+        pieces.append(piece)
+        if depth == 0 and [text for text, _ in pieces[-len(delimiter) :]] == delimiter:
+            argument = pieces[: -len(delimiter)]
+            if argument and argument[0][0] == "{":
+                depths = accumulate((text == "{") - (text == "}") for text, _ in argument)
+                if next(index for index, at in enumerate(depths) if at == 0) == len(argument) - 1:
+                    argument = argument[1:-1]
+            return _joined(argument)
+        depth += (piece[0] == "{") - (piece[0] == "}")
+        if depth < 0:
+            raise ArgumentHasExtraCloseBraceError(f"Argument of {name} has an extra }}")

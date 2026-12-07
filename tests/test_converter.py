@@ -1,7 +1,14 @@
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    ArgumentHasExtraCloseBraceError,
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    MissingEndError,
+    NoAvailableTokensError,
+    UseDoesNotMatchDefinitionError,
+)
 
 
 @pytest.mark.parametrize(
@@ -413,11 +420,41 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
             id="newenvironment-missing-end",
         ),
         pytest.param(r"\def\A{\A} \A", RecursionError, id="macro-recursion-depth"),
+        pytest.param(r"\def\p(#1){#1} \p x", UseDoesNotMatchDefinitionError, id="def-use-not-matching"),
+        pytest.param(r"\def\p(#1){#1} \p", NoAvailableTokensError, id="def-use-ending-in-the-text"),
+        pytest.param(r"\def\p(#1;#2){#1} \p(a,b)", NoAvailableTokensError, id="def-second-delimiter-never-found"),
+        pytest.param(r"\def\first#1.{#1} \first ab", NoAvailableTokensError, id="def-delimiter-never-found"),
+        pytest.param(r"{\def\first#1.{#1} \first a}.", ArgumentHasExtraCloseBraceError, id="def-argument-extra-brace"),
+        pytest.param(r"\def\f#1{#1} \f", NoAvailableTokensError, id="def-argument-missing"),
+        pytest.param(r"\def\f#1{#1} \f{a", NoAvailableTokensError, id="def-argument-group-unclosed"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
     with pytest.raises(exception):
         convert(latex)
+
+
+@pytest.mark.parametrize(
+    ("latex", "exception", "message"),
+    [
+        pytest.param(
+            r"\def\p(#1){#1} \p x",
+            UseDoesNotMatchDefinitionError,
+            r"Use of \p doesn't match its definition",
+            id="use-not-matching",
+        ),
+        pytest.param(
+            r"{\def\first#1.{#1} \first a}.",
+            ArgumentHasExtraCloseBraceError,
+            r"Argument of \first has an extra }",
+            id="argument-extra-brace",
+        ),
+    ],
+)
+def test_macro_use_raises_what_tex_says(latex: str, exception: type[BaseException], message: str) -> None:
+    with pytest.raises(exception) as raised:
+        convert(latex)
+    assert str(raised.value) == message
 
 
 @pytest.mark.parametrize(
@@ -482,6 +519,198 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
             r"\mathbb{R}",
             "block",
             id="newcommand-bare-name",
+        ),
+        pytest.param(
+            r"\def\pair(#1;#2){(#1;#2)} \pair(a;b)",
+            r"(a;b)",
+            "inline",
+            id="def-delimited-parameters",
+        ),
+        pytest.param(
+            r"\def\first#1.{[#1]} \first ab.c",
+            r"[ab]c",
+            "inline",
+            id="def-delimited-shortest",
+        ),
+        pytest.param(
+            r"\def\upto#1;{[#1]} \upto{a;b};",
+            r"[a;b]",
+            "inline",
+            id="def-delimited-single-group-loses-braces",
+        ),
+        pytest.param(
+            r"\def\upto#1;{[#1]} \upto{a}b;",
+            r"[{a}b]",
+            "inline",
+            id="def-delimited-group-and-more-keeps-braces",
+        ),
+        pytest.param(
+            r"\def\upto#1;{[#1]} \upto{a}{b};",
+            r"[{a}{b}]",
+            "inline",
+            id="def-delimited-two-groups-keep-braces",
+        ),
+        pytest.param(
+            r"\def\first#1.{[#1]} \first{a.b}c.",
+            r"[{a.b}c]",
+            "inline",
+            id="def-delimiter-inside-braces-is-not-one",
+        ),
+        pytest.param(
+            r"\def\e#1.{[#1]} \e.x",
+            r"[]x",
+            "inline",
+            id="def-delimited-empty-argument",
+        ),
+        pytest.param(
+            r"\def\tilstop#1\stop{(#1)} \tilstop ab\stop c",
+            r"(ab)c",
+            "inline",
+            id="def-delimited-by-command",
+        ),
+        pytest.param(
+            r"\def\d#1:={[#1]} \d a:b:=",
+            r"[a:b]",
+            "inline",
+            id="def-delimited-by-two-tokens",
+        ),
+        pytest.param(
+            r"\def\d#1:={[#1]} \d a::=",
+            r"[a:]",
+            "inline",
+            id="def-delimited-by-two-tokens-after-a-false-start",
+        ),
+        pytest.param(
+            r"\def\mix#1#2.{#2#1} \mix ab c.",
+            r"bca",
+            "inline",
+            id="def-undelimited-then-delimited",
+        ),
+        pytest.param(
+            r"\def\mix#1.#2{#2#1} \mix ab.cd",
+            r"cabd",
+            "inline",
+            id="def-delimited-then-undelimited",
+        ),
+        pytest.param(
+            r"\def\twice#1.{#1#1} \twice x.",
+            r"xx",
+            "inline",
+            id="def-delimited-parameter-used-twice",
+        ),
+        pytest.param(
+            r"\def\first#1.{[#1]} \first 12.5.",
+            r"[12]5.",
+            "inline",
+            id="def-delimiter-inside-a-number",
+        ),
+        pytest.param(
+            r"\def\first#1.{[#1]} \first 1.5",
+            r"[1]5",
+            "inline",
+            id="def-delimiter-is-a-number-s-point",
+        ),
+        pytest.param(
+            r"\def\u#1p{[#1]} \u 3pt",
+            r"[3]t",
+            "inline",
+            id="def-delimiter-inside-a-dimension",
+        ),
+        pytest.param(
+            r"\def\at@#1{[#1]} \at@x",
+            r"[x]",
+            "inline",
+            id="def-text-before-the-first-parameter",
+        ),
+        pytest.param(
+            r"\def\at@#1{[#1]} \at@{xy}",
+            r"[xy]",
+            "inline",
+            id="def-text-before-an-undelimited-group",
+        ),
+        pytest.param(
+            r"\def\f#1{[#1]} \f 12",
+            r"[1]2",
+            "inline",
+            id="def-argument-is-one-digit",
+        ),
+        pytest.param(
+            r"\newcommand{\f}[1]{[#1]} \f 12",
+            r"[1]2",
+            "inline",
+            id="newcommand-argument-is-one-digit",
+        ),
+        pytest.param(
+            r"\newcommand{\f}[2]{[#1|#2]} \f 123",
+            r"[1|2]3",
+            "inline",
+            id="newcommand-two-arguments-from-one-number",
+        ),
+        pytest.param(
+            r"\gdef\R{\mathbb{R}} \R",
+            r"\mathbb{R}",
+            "inline",
+            id="gdef-command",
+        ),
+        pytest.param(
+            r"\gdef\pair(#1;#2){(#1;#2)} \pair(a;b)",
+            r"(a;b)",
+            "inline",
+            id="gdef-delimited-parameters",
+        ),
+        pytest.param(
+            r"\def\a#1#{[#1]} \a xy{z}",
+            r"[xy]{z}",
+            "inline",
+            id="def-last-parameter-delimited-by-a-brace",
+        ),
+        pytest.param(
+            r"\def\f#12{[#1]} \f a2",
+            r"[a]",
+            "inline",
+            id="def-parameter-followed-by-a-digit",
+        ),
+        pytest.param(
+            r"\def\at@{x} \at@",
+            r"x",
+            "inline",
+            id="def-text-and-no-parameter",
+        ),
+        pytest.param(
+            r"\def\v1#1{[#1]} \v12",
+            r"[2]",
+            "inline",
+            id="def-text-before-a-parameter-inside-a-number",
+        ),
+        pytest.param(
+            r"\def\f#1{[#1]} \f{{a}b}",
+            r"[{a}b]",
+            "inline",
+            id="def-argument-group-holding-a-group",
+        ),
+        pytest.param(
+            r"\def\f#1{[#1]} \f\alpha",
+            r"[\alpha]",
+            "inline",
+            id="def-argument-is-a-command",
+        ),
+        pytest.param(
+            r"\def\f#1{[#1]} \f .5",
+            r"[.]5",
+            "inline",
+            id="def-argument-from-a-decimal",
+        ),
+        pytest.param(
+            r"\def\first#1.{[#1]} \first 1.25",
+            r"[1]25",
+            "inline",
+            id="def-rest-of-a-number-is-one-number",
+        ),
+        pytest.param(
+            r"\def\u#1p{[#1]} \u -3pt",
+            r"[-3]t",
+            "inline",
+            id="def-delimiter-inside-a-negative-dimension",
         ),
     ],
 )

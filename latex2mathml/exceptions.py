@@ -44,3 +44,11 @@ class InvalidWidthError(Exception):
 
 class LimitsMustFollowMathOperatorError(Exception):
     pass
+
+
+class UseDoesNotMatchDefinitionError(Exception):
+    pass
+
+
+class ArgumentHasExtraCloseBraceError(Exception):
+    pass

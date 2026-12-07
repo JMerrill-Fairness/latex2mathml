@@ -7,7 +7,7 @@ from xml.sax.saxutils import unescape
 
 from latex2mathml import commands
 from latex2mathml.symbols_parser import convert_symbol
-from latex2mathml.walker import MULTIPRIMES, Node, walk
+from latex2mathml.walker import MULTIPRIMES, Macros, Node, walk
 
 COLUMN_ALIGNMENT_MAP = {"r": "right", "l": "left", "c": "center"}
 OPERATORS = frozenset(
@@ -90,7 +90,7 @@ class Converter:
         self.xmlns = xmlns
         self.display = display
         self.equation_counter = 0
-        self.macros: dict[str, tuple[list[str], int]] = {}
+        self.macros: Macros = {}
 
     def convert(self, latex: str, parent: Optional[Element] = None) -> str:
         return self._convert(self.convert_to_element(latex, parent))
