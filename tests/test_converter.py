@@ -427,6 +427,9 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param(r"{\def\first#1.{#1} \first a}.", ArgumentHasExtraCloseBraceError, id="def-argument-extra-brace"),
         pytest.param(r"\def\f#1{#1} \f", NoAvailableTokensError, id="def-argument-missing"),
         pytest.param(r"\def\f#1{#1} \f{a", NoAvailableTokensError, id="def-argument-group-unclosed"),
+        pytest.param(r"\newcommand{\f}[1][x]{#1} \f[a", NoAvailableTokensError, id="optional-unclosed"),
+        pytest.param(r"\newcommand{\f}[1][x{#1}", NoAvailableTokensError, id="default-unclosed"),
+        pytest.param(r"\newcommand{\f}[1][x]{#1} \f[a}]", ArgumentHasExtraCloseBraceError, id="optional-extra-brace"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
@@ -478,12 +481,24 @@ def test_macro_use_raises_what_tex_says(latex: str, exception: type[BaseExceptio
             "block",
             id="newcommand-with-args",
         ),
+        # With no bracket after it, the command takes its default and {world} is set after it.
         pytest.param(
             r"\newcommand{\greeting}[1][Hello]{#1} \greeting{world}",
-            r"world",
+            r"Hello{world}",
             "inline",
             id="newcommand-optional-default",
         ),
+        pytest.param(r"\newcommand{\f}[2][x]{#1+#2} \f{y}", r"x+y", "inline", id="optional-default"),
+        pytest.param(r"\newcommand{\f}[2][x]{#1+#2} \f[z]{y}", r"z+y", "inline", id="optional-given"),
+        pytest.param(r"\newcommand{\f}[1][x]{(#1)} \f", r"(x)", "inline", id="optional-at-the-end"),
+        pytest.param(r"\newcommand{\f}[1][x]{(#1)} \f\alpha", r"(x)\alpha", "inline", id="optional-before-a-command"),
+        pytest.param(r"\newcommand{\f}[2][x]{[#1|#2]} \f12", r"[x|1]2", "inline", id="optional-before-a-number"),
+        # Looking for a bracket reads a number's first digit, which goes back to the number it came from.
+        pytest.param(r"\newcommand{\f}[1][x]{(#1)} \f12", r"(x)12", "inline", id="optional-leaves-a-number-whole"),
+        pytest.param(r"\newcommand{\f}[1][x]{(#1)} \f[{a]b}]", r"(a]b)", "inline", id="optional-bracket-in-braces"),
+        pytest.param(r"\newcommand{\f}[1][x]{(#1)} \f[[a]]", r"([a)]", "inline", id="optional-ends-at-first-bracket"),
+        pytest.param(r"\newcommand{\f}[1][{a]b}]{(#1)} \f", r"(a]b)", "inline", id="default-bracket-in-braces"),
+        pytest.param(r"\newcommand{\f}[1][]{(#1)} \f", r"()", "inline", id="default-empty"),
         pytest.param(
             r"\newcommand{\myfrac}{\frac} \myfrac{a}{b}",
             r"\frac{a}{b}",
