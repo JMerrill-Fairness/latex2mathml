@@ -64,3 +64,11 @@ class MaxMacroDepthExceededError(RecursionError):
 
 class MaxMacroExpansionsExceededError(RecursionError):
     pass
+
+
+class UseDoesNotMatchDefinitionError(Exception):
+    pass
+
+
+class ArgumentHasExtraCloseBraceError(Exception):
+    pass
