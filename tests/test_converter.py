@@ -483,6 +483,72 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
             "block",
             id="newcommand-bare-name",
         ),
+        pytest.param(
+            r"\def\vec#1{\overline{#1}} \vec x",
+            r"\overline{x}",
+            "inline",
+            id="def-overrides-an-accent",
+        ),
+        pytest.param(
+            r"\def\frac#1#2{#1/#2} \frac ab",
+            r"a/b",
+            "inline",
+            id="def-overrides-frac",
+        ),
+        pytest.param(
+            r"\def\left{L} \left",
+            r"L",
+            "inline",
+            id="def-overrides-left",
+        ),
+        pytest.param(
+            r"\def\mathbf#1{B} \mathbf x",
+            r"B",
+            "inline",
+            id="def-overrides-a-font",
+        ),
+        pytest.param(
+            r"\def\text#1{T} \text{ab}",
+            r"T",
+            "inline",
+            id="def-overrides-text",
+        ),
+        pytest.param(
+            r"\newcommand{\sqrt}[1]{r#1} \sqrt x",
+            r"rx",
+            "inline",
+            id="newcommand-overrides-sqrt",
+        ),
+        pytest.param(
+            r"\renewcommand{\vec}[1]{\overline{#1}} \vec x",
+            r"\overline{x}",
+            "inline",
+            id="renewcommand",
+        ),
+        pytest.param(
+            r"\renewcommand\vec[1]{\overline{#1}} \vec x",
+            r"\overline{x}",
+            "inline",
+            id="renewcommand-bare-name",
+        ),
+        pytest.param(
+            r"\newcommand*{\R}{\mathbb{R}} \R",
+            r"\mathbb{R}",
+            "inline",
+            id="newcommand-star",
+        ),
+        pytest.param(
+            r"\renewcommand*{\vec}[1]{\overline{#1}} \vec x",
+            r"\overline{x}",
+            "inline",
+            id="renewcommand-star",
+        ),
+        pytest.param(
+            r"\def\beginning{B} \beginning",
+            r"B",
+            "inline",
+            id="def-named-like-begin",
+        ),
     ],
 )
 def test_macro(latex: str, expected: str, display: str) -> None:

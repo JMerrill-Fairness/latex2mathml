@@ -59,6 +59,22 @@ def _walk(
                 delimiter = next(tokens)
             group.append(Node(token=token, delimiter=delimiter))
             break
+        elif token in _macros and not token.startswith(commands.BEGIN + "{"):
+            # A command the formula defines means what its definition says, as in TeX, whatever latex2mathml would
+            # otherwise make of the name. An environment it defines is read with the environment's \begin.
+            if depth >= MAX_MACRO_DEPTH:
+                raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
+            expanded_tokens = _expand_macro(token, tokens, _macros)
+            if not expanded_tokens:
+                continue
+            chained = chain(iter(expanded_tokens), tokens)
+            remaining_limit = max(0, limit - len(group)) if limit else 0
+            group.extend(
+                _walk(
+                    chained, terminator=terminator, block=block, macros=_macros, depth=depth + 1, limit=remaining_limit
+                )
+            )
+            break
         elif (token == commands.RIGHT != terminator) or (token == commands.MIDDLE and terminator != commands.RIGHT):
             raise ExtraLeftOrMissingRightError
         elif token == commands.LEFT:
@@ -460,7 +476,7 @@ def _walk(
             node = Node(token=token, children=(child,), attributes={"width": f"{0.0555 * int(width):.3f}em"})
         elif token.startswith(commands.BEGIN):
             node = _get_environment_node(token, tokens, macros=_macros, block=block)
-        elif token == commands.NEWCOMMAND:
+        elif token in (commands.NEWCOMMAND, commands.RENEWCOMMAND):
             _parse_newcommand(tokens, _macros)
             continue
         elif token == commands.DEF:
@@ -472,20 +488,6 @@ def _walk(
         elif token == commands.NEWENVIRONMENT:
             _parse_newenvironment(tokens, _macros)
             continue
-        elif token in _macros:
-            if depth >= MAX_MACRO_DEPTH:
-                raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
-            expanded_tokens = _expand_macro(token, tokens, _macros)
-            if not expanded_tokens:
-                continue
-            chained = chain(iter(expanded_tokens), tokens)
-            remaining_limit = max(0, limit - len(group)) if limit else 0
-            group.extend(
-                _walk(
-                    chained, terminator=terminator, block=block, macros=_macros, depth=depth + 1, limit=remaining_limit
-                )
-            )
-            break
         else:
             node = Node(token=token)
 
@@ -622,6 +624,8 @@ def _parse_optional_int(tokens: Iterator[str]) -> tuple[int, str]:
 
 def _parse_newcommand(tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> None:
     name_tokens = _consume_brace_arg(tokens)
+    if name_tokens == ["*"]:  # \newcommand* and \renewcommand*: the star bars \par from the arguments
+        name_tokens = _consume_brace_arg(tokens)
     name = "".join(name_tokens)
     nargs, peek = _parse_optional_int(tokens)
     if peek == "[":
