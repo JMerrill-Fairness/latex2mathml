@@ -21,7 +21,7 @@ PATTERN = re.compile(
         |tag\*?|text(?:bf|color|it|md|normal|rm|sf|tt|up)?|underbar))\s*{{(?P<text_content>[^}}]*)}} |
     (?P<frac_cmd>\\[cdt]?frac)\s*(?P<frac_arg1>[.\d])\s*(?P<frac_arg2>[.\d])? |
     (?P<math_font>\\math(?!ring|bin|close|inner|op|open|ord|punct|rel|strut)
-        [a-z]+)(?P<math_open>{{)(?P<math_arg>[a-zA-Z])(?P<math_close>}}) |
+        [a-z]+)(?:\s|%[^\n]*\n)*(?P<math_open>{{)(?P<math_arg>[a-zA-Z])(?P<math_close>}}) |
     (?P<verb>\\verb(?P<verb_delim>.)(?P<verb_content>.*?)(?P=verb_delim)) |
     (?P<command>\\[a-zA-Z]+) |
     (?P<char>\S)

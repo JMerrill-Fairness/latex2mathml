@@ -172,6 +172,10 @@ from latex2mathml.tokenizer import tokenize
             id="issue-33",
         ),
         pytest.param(r"\mathbb{R}", ["&#x0211D;"], id="issue-51"),
+        # TeX skips the spaces after a control word, and a comment with its line end.
+        pytest.param(r"\mathbb {R}", ["&#x0211D;"], id="math-font-space-before-brace"),
+        pytest.param("\\mathbb\n {R}", ["&#x0211D;"], id="math-font-line-end-before-brace"),
+        pytest.param("\\mathbb%c\n{R}", ["&#x0211D;"], id="math-font-comment-before-brace"),
         pytest.param(
             r"\begin{array}{rcl}ABC&=&a\\A&=&abc\end{array}",
             [
