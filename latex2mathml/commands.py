@@ -147,6 +147,7 @@ PRODUCT = r"\prod"
 LIMIT = (r"\lim", r"\sup", r"\inf", r"\max", r"\min")
 
 NEWCOMMAND = r"\newcommand"
+RENEWCOMMAND = r"\renewcommand"
 NEWENVIRONMENT = r"\newenvironment"
 DEF = r"\def"
 GDEF = r"\gdef"

@@ -203,6 +203,25 @@ def _walk(
             break
         elif limit and token in CELL_ENDS:
             raise NoAvailableTokensError  # an argument is missing where the cell or the row ends
+        elif token in _macros and not token.startswith(commands.BEGIN + "{"):
+            # A command the formula defines means what its definition says, as in TeX, whatever latex2mathml would
+            # otherwise make of the name. An environment it defines is read with the environment's \begin.
+            depth = tokens.expand()
+            expanded = _expand_macro(token, tokens, _macros)
+            if limit and text and not expand:
+                node = Node(token="".join(tokens.expansion(expanded)))
+            elif limit and not expand:
+                # The macro is the whole argument, as \frac and \mathbf read it; one that expands to nothing is
+                # still the argument, as {} is: \frac\A bc is \frac{}bc.
+                whole = tokens.expansion(expanded)
+                children = (
+                    tuple(_walk(_Tokens(whole, depth, tokens.expansions), block=block, macros=_macros)) if whole else ()
+                )
+                node = children[0] if len(children) == 1 else Node(token=commands.BRACES, children=children)
+            else:
+                # Read in its place: an argument read with expand takes what it needs and leaves the rest after it.
+                tokens.push(expanded, depth)
+                continue
         elif (token == commands.RIGHT != terminator) or (token == commands.MIDDLE and terminator != commands.RIGHT):
             raise ExtraLeftOrMissingRightError
         elif token == commands.LEFT:
@@ -761,7 +780,7 @@ def _walk(
                 node = Node(token=commands.BRACES, children=(*nodes, unkern))
         elif token.startswith(commands.BEGIN + "{"):
             node = _get_environment_node(token, tokens, macros=_macros, block=block)
-        elif token == commands.NEWCOMMAND:
+        elif token in (commands.NEWCOMMAND, commands.RENEWCOMMAND):
             _parse_newcommand(tokens, _macros)
             continue
         elif token in (commands.DEF, commands.GDEF):
@@ -773,23 +792,6 @@ def _walk(
         elif token == commands.NEWENVIRONMENT:
             _parse_newenvironment(tokens, _macros)
             continue
-        elif token in _macros:
-            depth = tokens.expand()
-            expanded = _expand_macro(token, tokens, _macros)
-            if limit and text and not expand:
-                node = Node(token="".join(tokens.expansion(expanded)))
-            elif limit and not expand:
-                # The macro is the whole argument, as \frac and \mathbf read it; one that expands to nothing is
-                # still the argument, as {} is: \frac\A bc is \frac{}bc.
-                whole = tokens.expansion(expanded)
-                children = (
-                    tuple(_walk(_Tokens(whole, depth, tokens.expansions), block=block, macros=_macros)) if whole else ()
-                )
-                node = children[0] if len(children) == 1 else Node(token=commands.BRACES, children=children)
-            else:
-                # Read in its place: an argument read with expand takes what it needs and leaves the rest after it.
-                tokens.push(expanded, depth)
-                continue
         else:
             node = Node(token=token)
 
@@ -1099,6 +1101,8 @@ def _parse_optional_int(tokens: Iterator[str]) -> tuple[int, str]:
 
 def _parse_newcommand(tokens: Iterator[str], macros: Macros) -> None:
     name_tokens = _consume_brace_arg(tokens)
+    if name_tokens == ["*"]:  # \newcommand* and \renewcommand*: the star bars \par from the arguments
+        name_tokens = _consume_brace_arg(tokens)
     name = "".join(name_tokens)
     nargs, peek = _parse_optional_int(tokens)
     if peek == "[":
