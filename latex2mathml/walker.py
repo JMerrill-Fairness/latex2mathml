@@ -55,6 +55,9 @@ class Macro(NamedTuple):
     body: list[str]
     nargs: int
     parameters: tuple[str, ...] = ()
+    # The default of the optional first argument \newcommand{\f}[n][default] gives a command, which the text in
+    # brackets after a use of the command replaces.
+    default: Optional[list[str]] = None
 
 
 Macros = dict[str, Macro]
@@ -1031,7 +1034,7 @@ def _get_environment_node(
     env_key = f"\\begin{{{environment}}}"
     if env_key in _macros:
         depth = tokens.expand()
-        begin_body, nargs, _ = _macros[env_key]
+        begin_body, nargs = _macros[env_key].body, _macros[env_key].nargs
         end_body = _macros[f"\\end{{{environment}}}"].body
         args: list[list[str]] = []
         for _ in range(nargs):
@@ -1118,16 +1121,15 @@ def _parse_newcommand(tokens: Iterator[str], macros: Macros) -> None:
         name_tokens = _consume_brace_arg(tokens)
     name = "".join(name_tokens)
     nargs, peek = _parse_optional_int(tokens)
+    default = None
     if peek == "[":
-        for t in tokens:
-            if t == "]":
-                break
+        default = _delimited(_Arguments(tokens), ["]"], commands.NEWCOMMAND)
         peek = _next_token(tokens)
     if peek == "{":
         body = _read_until_close_brace(tokens)
     else:
         body = [peek]
-    macros[name] = Macro(body, nargs)
+    macros[name] = Macro(body, nargs, default=default)
 
 
 def _read_until_close_brace(tokens: Iterator[str]) -> list[str]:
@@ -1217,12 +1219,17 @@ def _expand_macro(token: str, tokens: _Tokens, macros: Macros) -> Iterator[str]:
     """The command's replacement text, its arguments read from the tokens after it as TeX reads them. What is left
     of a token an argument ended inside is put back, to be read after the replacement text."""
     macro = macros[token]
-    prefix, delimiters = _parameter_text(macro.parameters or tuple(f"#{n}" for n in range(1, macro.nargs + 1)))
     reader = _Arguments(tokens)
-    for expected in prefix:
-        if reader.next()[0] != expected:
-            raise UseDoesNotMatchDefinitionError(f"Use of {token} doesn't match its definition")
-    args = [_delimited(reader, delimiter, token) if delimiter else _undelimited(reader) for delimiter in delimiters]
+    if macro.default is not None:
+        # The first argument is the text in brackets after the command, as LaTeX reads it, or else the default.
+        optional = _delimited(reader, ["]"], token) if reader.bracket() else macro.default
+        args = [optional, *(_undelimited(reader) for _ in range(macro.nargs - 1))]
+    else:
+        prefix, delimiters = _parameter_text(macro.parameters or tuple(f"#{n}" for n in range(1, macro.nargs + 1)))
+        for expected in prefix:
+            if reader.next()[0] != expected:
+                raise UseDoesNotMatchDefinitionError(f"Use of {token} doesn't match its definition")
+        args = [_delimited(reader, delimiter, token) if delimiter else _undelimited(reader) for delimiter in delimiters]
     tokens.put_back((left, tokens.depth) for left in reader.rest())
     return _substitute_params(macro.body, args)
 
@@ -1275,8 +1282,12 @@ class _Arguments:
         self._tokens = tokens
         self._left = ""
         self._split = 0
+        self._back: Optional[tuple[str, int]] = None
 
     def next(self) -> tuple[str, int]:
+        if self._back is not None:
+            piece, self._back = self._back, None
+            return piece
         if self._left:
             character, self._left = self._left[0], self._left[1:]
             return character, self._split
@@ -1289,9 +1300,23 @@ class _Arguments:
             return token[0], self._split
         return token, 0
 
+    def bracket(self) -> bool:
+        """Whether an opening bracket comes next, as LaTeX looks for an optional argument; it is read, and any other
+        piece is left to be read next. The end of the formula is no bracket."""
+        try:
+            piece = self.next()
+        except NoAvailableTokensError:
+            return False
+        if piece[0] == "[":
+            return True
+        self._back = piece
+        return False
+
     def rest(self) -> list[str]:
-        """What is left of the token last split, as tokens."""
-        return list(tokenize(self._left))
+        """What is left of the token last split, after a piece left to be read, as tokens."""
+        if self._back is None:
+            return list(tokenize(self._left))
+        return _joined([self._back, *((character, self._split) for character in self._left)])
 
 
 def _joined(pieces: list[tuple[str, int]]) -> list[str]:
