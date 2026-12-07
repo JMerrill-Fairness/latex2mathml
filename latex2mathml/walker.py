@@ -59,6 +59,19 @@ class Macro(NamedTuple):
 
 Macros = dict[str, Macro]
 
+# Commands LaTeX's kernel defines that set nothing of their own in a formula, as the macros they are, which a formula
+# may define anew: \relax and \protect do nothing in math, and \ensuremath sets its argument as it stands.
+KERNEL_MACROS: Macros = {
+    commands.RELAX: Macro([], 0),
+    commands.PROTECT: Macro([], 0),
+    commands.ENSUREMATH: Macro(["#", "1"], 1),
+}
+
+
+def kernel_macros() -> Macros:
+    """A formula's macros before it defines any: KERNEL_MACROS, in a table of its own."""
+    return dict(KERNEL_MACROS)
+
 
 class Expansions:
     """What the macros of one formula have used so far: the number of expansions, the tokens they produced and how
@@ -158,7 +171,7 @@ def walk(
 ) -> list[Node]:
     tokens = _Tokens(tokenize(data), expansions=expansions)
     block = display == "block"
-    return _walk(tokens, block=block, macros={} if macros is None else macros)
+    return _walk(tokens, block=block, macros=kernel_macros() if macros is None else macros)
 
 
 def _walk(
