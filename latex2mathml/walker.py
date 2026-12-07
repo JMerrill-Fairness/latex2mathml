@@ -22,6 +22,19 @@ from latex2mathml.tokenizer import tokenize
 MULTIPRIMES = "multiprimes"
 MAX_MACRO_DEPTH = 100
 
+# Commands LaTeX's kernel defines that set nothing of their own in a formula, as the macros they are, which a formula
+# may define anew: \relax and \protect do nothing in math, and \ensuremath sets its argument as it stands.
+KERNEL_MACROS: dict[str, tuple[list[str], int]] = {
+    commands.RELAX: ([], 0),
+    commands.PROTECT: ([], 0),
+    commands.ENSUREMATH: (["#", "1"], 1),
+}
+
+
+def kernel_macros() -> dict[str, tuple[list[str], int]]:
+    """A formula's macros before it defines any: KERNEL_MACROS, in a table of its own."""
+    return dict(KERNEL_MACROS)
+
 
 class Node(NamedTuple):
     token: str
@@ -36,7 +49,7 @@ class Node(NamedTuple):
 def walk(data: str, display: str = "inline", macros: Optional[dict[str, tuple[list[str], int]]] = None) -> list[Node]:
     tokens = tokenize(data)
     block = display == "block"
-    return _walk(tokens, block=block, macros={} if macros is None else macros)
+    return _walk(tokens, block=block, macros=kernel_macros() if macros is None else macros)
 
 
 def _walk(

@@ -483,6 +483,18 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
             "block",
             id="newcommand-bare-name",
         ),
+        pytest.param(r"\relax x", r"x", "inline", id="relax"),
+        pytest.param(r"a\relax\relax b", r"ab", "inline", id="relax-twice"),
+        pytest.param(r"\protect\alpha", r"\alpha", "inline", id="protect"),
+        pytest.param(r"\ensuremath{\alpha}", r"\alpha", "inline", id="ensuremath"),
+        # The argument is set as it stands, without the braces that held it.
+        pytest.param(r"\ensuremath{a+b}^2", r"a+b^2", "inline", id="ensuremath-argument-unbraced"),
+        pytest.param(r"\ensuremath x^2", r"x^2", "inline", id="ensuremath-one-token"),
+        pytest.param(
+            r"\newcommand{\R}{\ensuremath{\mathbb{R}}} \R", r"\mathbb{R}", "inline", id="ensuremath-in-a-macro"
+        ),
+        pytest.param(r"\def\fix{\protect\vec} \fix x", r"\vec x", "inline", id="protect-in-a-macro"),
+        pytest.param(r"\def\relax{r} \relax", r"r", "inline", id="relax-redefined"),
     ],
 )
 def test_macro(latex: str, expected: str, display: str) -> None:
@@ -523,3 +535,16 @@ def test_convert_to_element_with_parent(snapshot: str) -> None:
     parent = Element("div")
     convert_to_element("1", parent=parent)
     assert tostring(parent, encoding="unicode") == snapshot
+
+
+def test_a_formula_that_defines_a_kernel_macro_leaves_it_to_the_next_formula() -> None:
+    assert convert(r"\def\relax{r}\relax") == convert("r")
+    assert convert(r"\relax x") == convert("x")
+
+
+def test_reset_restores_the_kernel_macros() -> None:
+    converter = Converter()
+    converter.convert(r"\def\relax{r}")
+    assert converter.convert(r"\relax x") == convert("rx")
+    converter.reset()
+    assert converter.convert(r"\relax x") == convert("x")
