@@ -180,6 +180,10 @@ from latex2mathml.tokenizer import tokenize
             id="issue-33",
         ),
         pytest.param(r"\mathbb{R}", ["&#x0211D;"], id="issue-51"),
+        # TeX skips the spaces after a control word, and a comment with its line end.
+        pytest.param(r"\mathbb {R}", ["&#x0211D;"], id="math-font-space-before-brace"),
+        pytest.param("\\mathbb\n {R}", ["&#x0211D;"], id="math-font-line-end-before-brace"),
+        pytest.param("\\mathbb%c\n{R}", ["&#x0211D;"], id="math-font-comment-before-brace"),
         pytest.param(
             r"\begin{array}{rcl}ABC&=&a\\A&=&abc\end{array}",
             [
@@ -517,6 +521,7 @@ from latex2mathml.tokenizer import tokenize
         pytest.param("X^1.23", ["X", "^", "1", ".23"], id="issue-203-4"),
         pytest.param(r"X_\mathrm{min}", ["X", "_", r"\mathrm", "{", "m", "i", "n", "}"], id="issue-203-5"),
         pytest.param(r"\mathrm{d}x", [r"\mathrm", "d", "x"], id="issue-686-mathrm-letter"),
+        pytest.param(r"\mathrm {d}x", [r"\mathrm", "d", "x"], id="issue-686-mathrm-letter-after-a-space"),
         pytest.param(r"\mathbf{d}\mathsterling", ["&#x1D41D;", "&#x000A3;"], id="issue-686-math-symbols"),
         pytest.param(r"\hbox{E=mc^2}", [r"\hbox", "E=mc^2"], id="hbox"),
         pytest.param(r"\style{color:red}", [r"\style", "color:red"], id="style"),
